@@ -7,7 +7,7 @@ import { loadCatalog, importMaskFiles, removeOwnMask } from './maskcatalog.js';
 import * as People from './people.js';
 import { Recognizer } from './recognizer.js';
 
-export const VERSION = '0.3.2';
+export const VERSION = '0.4.0';
 
 /**
  * Hooks drawn on top of every frame, after the picture and before the overlay — the place
@@ -73,7 +73,10 @@ $('menuBtn').onclick = (e) => { e.stopPropagation(); menu.hidden = !menu.hidden;
 document.addEventListener('click', (e) => { if (!menu.hidden && !menu.contains(e.target)) closeMenu(); });
 
 function openModal(id) { closeMenu(); $(id).hidden = false; }
-function closeModal(el) { el.hidden = true; }
+function closeModal(el) {
+  el.hidden = true;
+  if (el.id === 'learnerModal') learnerClosed();
+}
 function openModals() { return [...document.querySelectorAll('.modal-bg')].filter((m) => !m.hidden); }
 document.querySelectorAll('.modal-bg').forEach((bg) => {
   bg.addEventListener('click', (e) => { if (e.target === bg || e.target.closest('[data-close]')) closeModal(bg); });
@@ -262,7 +265,7 @@ function liveFrame() {
       fpsFrames = 0; detFrames = 0; fpsT0 = now;
       updateBadges();
     }
-    if (!inflight && detector && !document.hidden && detectorKey) detectLive(w, h);
+    if (!inflight && !learnerRunning && detector && !document.hidden && detectorKey) detectLive(w, h);
   }
   nextFrame();
 }
@@ -394,6 +397,7 @@ document.addEventListener('dragover', (e) => { if (e.dataTransfer?.types?.includ
 document.addEventListener('drop', (e) => {
   dragDepth = 0; document.body.classList.remove('drag');
   const all = [...(e.dataTransfer?.files || [])];
+  if (!$('learnerModal').hidden) { e.preventDefault(); addLearnerFiles(all); return; }
   if (all.some((x) => /\.(glb|json)$/i.test(x.name))) { e.preventDefault(); addOwnMasks(all); return; }
   const f = all.find((x) => x.type.startsWith('image/'));
   if (f) { e.preventDefault(); loadPhoto(f); }
@@ -726,8 +730,11 @@ async function startRecognition() {
   try { await recogStarting; } finally { recogStarting = null; }
 }
 
-/** Switches recognition on (after the notice, the first time) or off. */
-function setRecognition(on) {
+/** Switches recognition on (after the notice, the first time) or off. then: what to do once it
+    is on (also after the notice was accepted). */
+let afterConsent = null;
+function setRecognition(on, then = null) {
+  afterConsent = then;
   if (on && !settings.recogConsent) {
     $('recogHost').textContent = location.host || 'this site';
     openModal('recogConsentModal');
@@ -739,11 +746,12 @@ function setRecognition(on) {
   syncRecogUI();
   if (on) startRecognition();
   else reidentify();
+  if (on) { const f = afterConsent; afterConsent = null; f?.(); }
 }
 $('recogConsentOk').onclick = () => {
   settings.recogConsent = true;
   closeModal($('recogConsentModal'));
-  setRecognition(true);
+  setRecognition(true, afterConsent);
 };
 
 function syncRecogUI() {
@@ -898,6 +906,218 @@ $('peopleClear').onclick = async () => {
   await renderPeople();
   reidentify();
 };
+
+/* ---------- Face learner: a person from several photos ---------- */
+const LN_MAX_FILES = 60;
+const LN_DOUBT = 0.3;          // a single face below this similarity to the person is shown for a check
+let lnFiles = [];
+let lnUrls = [];
+let lnAnswer = null;           // resolves the open "Who is …?" question
+let lnStop = false;
+let learnerRunning = false;
+
+const dotp = (a, b) => { let s = 0; for (let k = 0; k < a.length; k++) s += a[k] * b[k]; return s; };
+const lnStep = (id) => ['lnStart', 'lnRun', 'lnDone'].forEach((x) => { $(x).hidden = x !== id; });
+
+function openLearner(name = '') {
+  // The learner needs the recognition (and its notice, the first time).
+  if (!settings.recog) { setRecognition(true, () => openLearner(name)); return; }
+  if (learnerRunning) { openModal('learnerModal'); return; }
+  lnReset(name);
+  openModal('learnerModal');
+  startRecognition();
+  setTimeout(() => (name ? $('lnDrop') : $('lnName')).focus(), 50);
+}
+
+function lnReset(name = '') {
+  lnUrls.forEach((u) => URL.revokeObjectURL(u));
+  lnFiles = []; lnUrls = [];
+  $('lnName').value = name;
+  $('peopleNames').innerHTML = People.listPeople().map((p) => `<option value="${esc(p.name)}">`).join('');
+  $('lnThumbs').innerHTML = '';
+  lnUpdate();
+  lnStep('lnStart');
+}
+
+function lnUpdate() {
+  $('lnCount').textContent = lnFiles.length
+    ? `${lnFiles.length} photo${lnFiles.length === 1 ? '' : 's'} chosen — add more or tap Learn`
+    : '5–20 photos with different light and angles work best';
+  $('lnGo').disabled = !lnFiles.length || !$('lnName').value.trim();
+}
+
+function addLearnerFiles(files) {
+  const imgs = [...files].filter((f) => /^image\//.test(f.type) || /\.(jpe?g|png|webp|avif|gif|bmp)$/i.test(f.name));
+  if (!imgs.length) { toast('Please choose photos.'); return; }
+  let added = 0;
+  for (const f of imgs) {
+    if (lnFiles.length >= LN_MAX_FILES) { toast(`At most ${LN_MAX_FILES} photos at once.`); break; }
+    if (lnFiles.some((x) => x.name === f.name && x.size === f.size)) continue;
+    lnFiles.push(f);
+    const u = URL.createObjectURL(f); lnUrls.push(u);
+    $('lnThumbs').insertAdjacentHTML('beforeend', `<img src="${u}" alt="">`);
+    added++;
+  }
+  lnUpdate();
+  if (!$('lnName').value.trim()) $('lnName').focus();
+}
+
+$('learnerItem').onclick = () => { closeMenu(); openLearner(); };
+$('peopleLearner').onclick = () => { closeModal($('peopleModal')); openLearner(); };
+$('lnDrop').onclick = () => $('lnFiles').click();
+$('lnDrop').onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('lnFiles').click(); } };
+$('lnFiles').onchange = (e) => { addLearnerFiles(e.target.files); e.target.value = ''; };
+$('lnName').oninput = lnUpdate;
+$('lnName').onkeydown = (e) => { if (e.key === 'Enter' && !$('lnGo').disabled) { e.preventDefault(); runLearner(); } };
+$('lnGo').onclick = () => runLearner();
+$('lnMore').onclick = () => lnReset($('lnName').value.trim());
+$('lnSkip').onclick = () => lnAnswer?.(null);
+$('lnStop').onclick = () => lnAnswer?.('stop');
+
+/** The dialog was closed: a running learner stops (what was confirmed so far is kept). */
+function learnerClosed() {
+  if (!learnerRunning) return;
+  lnStop = true;
+  lnAnswer?.('stop');
+}
+
+/** A photo as a bitmap, upright and at most 2048 px on the long side. */
+async function lnBitmap(file) {
+  let bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
+  const long = Math.max(bmp.width, bmp.height);
+  if (long > 2048) {
+    const s = 2048 / long, big = bmp;
+    bmp = await createImageBitmap(big, { resizeWidth: Math.round(big.width * s), resizeHeight: Math.round(big.height * s), resizeQuality: 'high' });
+    big.close();
+  }
+  return bmp;
+}
+
+async function runLearner() {
+  const name = $('lnName').value.trim();
+  if (!name || !lnFiles.length || learnerRunning) return;
+  const files = lnFiles.slice();
+  learnerRunning = true; lnStop = false;
+  lnStep('lnRun'); $('lnAsk').hidden = true;
+  $('lnBar').style.width = '0';
+  const got = { emb: [], pics: [] };
+  const stats = { none: 0, skipped: 0, bad: 0, asked: 0 };
+  let saved = null, error = null;
+  try {
+    $('lnStatus').textContent = 'Loading the face models…';
+    await ensureDetector();
+    await startRecognition();
+    if (!recognizer?.ready) throw new Error('The face recognition could not start.');
+    // What the person looks like so far: earlier views, then every face confirmed here.
+    const known = People.listPeople().find((p) => p.name.toLowerCase() === name.toLowerCase());
+    const refs = known ? known.samples.slice() : [];
+    for (let n = 0; n < files.length && !lnStop; n++) {
+      $('lnBar').style.width = `${(n / files.length) * 100}%`;
+      $('lnStatus').textContent = `Photo ${n + 1} of ${files.length}: looking for faces…`;
+      $('lnAsk').hidden = true;
+      let bmp;
+      try { bmp = await lnBitmap(files[n]); } catch (e) { stats.bad++; continue; }
+      try {
+        const r = await detector.detect(await createImageBitmap(bmp), { mode: 'image', scan: settings.scan, maxFaces: PHOTO_MAX_FACES });
+        if (lnStop) break;
+        if (!r.count) { stats.none++; continue; }
+        // Faces from left to right, each with its fingerprint and picture.
+        const faces = [...Array(r.count).keys()].map((i) => ({ i, box: bounds(facePoints(r, i, false)) })).sort((a, b) => a.box.cx - b.box.cx);
+        const lm = new Float32Array(faces.length * N * 3);
+        faces.forEach((f, k) => lm.set(r.landmarks.subarray(f.i * N * 3, (f.i + 1) * N * 3), k * N * 3));
+        $('lnStatus').textContent = `Photo ${n + 1} of ${files.length}: reading ${faces.length === 1 ? 'the face' : `${faces.length} faces`}…`;
+        const { data, pictures } = await recognizer.embed(await createImageBitmap(bmp), lm, faces.length, bmp.width, bmp.height, true);
+        faces.forEach((f, k) => {
+          f.e = data.slice(k * 128, (k + 1) * 128);
+          f.pic = pictures?.[k] || null;
+          f.score = refs.length ? Math.max(...refs.map((s) => dotp(s, f.e))) : null;
+        });
+        let pick;
+        if (faces.length === 1 && (faces[0].score == null || faces[0].score >= LN_DOUBT)) pick = faces[0];
+        else { stats.asked++; pick = await lnAsk(name, bmp, faces, n, files.length); }
+        if (pick === 'stop') { lnStop = true; break; }
+        if (!pick) { stats.skipped++; continue; }
+        got.emb.push(pick.e); got.pics.push(pick.pic); refs.push(pick.e);
+      } finally { bmp.close(); }
+    }
+    if (got.emb.length) saved = await People.teach(name, got.emb, got.pics);
+  } catch (e) {
+    console.error(e); error = e.message || String(e);
+  } finally {
+    learnerRunning = false; lnAnswer = null;
+  }
+  $('lnBar').style.width = '100%';
+  const used = got.emb.length;
+  const notes = [];
+  if (stats.none) notes.push(`${stats.none} without a face`);
+  if (stats.skipped) notes.push(`${stats.skipped} skipped`);
+  if (stats.bad) notes.push(`${stats.bad} could not be opened`);
+  const result = error ? `Stopped: ${error}` + (saved ? ` — ${saved.added} views of ${saved.person.name} were saved before.` : '')
+    : saved
+      ? `${saved.person.name}: ${saved.added} new view${saved.added === 1 ? '' : 's'} learned from ${used} photo${used === 1 ? '' : 's'} (${saved.person.samples.length} in all)` +
+        (saved.added < used ? ` — ${used - saved.added === 1 ? 'one was' : `${used - saved.added} were`} nearly the same as a view already known` : '') + '.'
+      : `Nothing learned — no face of ${name} was found or chosen.`;
+  $('lnResult').textContent = result + (notes.length ? ` Photos: ${notes.join(', ')}.` : '');
+  $('lnLearned').innerHTML = got.pics.filter(Boolean).map((p) => `<span class="ln-pic" style="background-image:url('${p}')"></span>`).join('');
+  if ($('learnerModal').hidden) toast(result, 5000);
+  else lnStep('lnDone');
+  if (saved) { reidentify(); if (!$('peopleModal').hidden) renderPeople(); }
+}
+
+/** Shows the photo with its faces numbered and waits for the answer: a face, null (skip) or 'stop'. */
+function lnAsk(name, bmp, faces, n, total) {
+  const single = faces.length === 1;
+  const likely = faces.reduce((b, f) => (f.score != null && f.score >= LN_DOUBT && (!b || f.score > b.score) ? f : b), null);
+  $('lnQuestion').textContent = single ? `Is this ${name}?` : `Who is ${name}?`;
+  $('lnStatus').textContent = `Photo ${n + 1} of ${total}`;
+  $('lnHint').textContent = single
+    ? `This face looks different from the other photos of ${name} (similarity ${faces[0].score.toFixed(2)}). Tap it if it is ${name}.`
+    : `${faces.length} faces in this photo — tap ${name}${likely ? ` (the marked one looks most like ${name})` : ''}.`;
+  $('lnSkip').textContent = single ? `No, not ${name}` : 'Not in this photo';
+  // The photo with numbered boxes.
+  const cv = $('lnCanvas'), s = Math.min(1, 1100 / Math.max(bmp.width, bmp.height));
+  cv.width = Math.round(bmp.width * s); cv.height = Math.round(bmp.height * s);
+  const c = cv.getContext('2d');
+  c.drawImage(bmp, 0, 0, cv.width, cv.height);
+  const lw = Math.max(2, cv.width / 300);
+  faces.forEach((f, k) => {
+    const b = f.box, pad = b.w * 0.12;
+    const x = (b.x0 - pad) * s, y = (b.y0 - pad) * s, w = (b.w + 2 * pad) * s, h = (b.h + 2 * pad) * s;
+    const col = f === likely ? '#4f8cff' : '#ffffff';
+    c.lineWidth = f === likely ? lw * 1.8 : lw; c.strokeStyle = col;
+    c.strokeRect(x, y, w, h);
+    // Number on the top left corner of the box (inside the picture).
+    const r = Math.max(10, Math.min(22, w * 0.16));
+    const cx = Math.max(r, x), cy = Math.max(r, y);
+    c.beginPath(); c.arc(cx, cy, r, 0, Math.PI * 2); c.fillStyle = col; c.fill();
+    c.fillStyle = f === likely ? '#fff' : '#111'; c.font = `bold ${Math.round(r * 1.1)}px system-ui, sans-serif`;
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText(String(k + 1), cx, cy);
+  });
+  // A button per face, with its picture.
+  $('lnFaces').innerHTML = faces.map((f, k) => `<button type="button" class="ln-face${f === likely ? ' likely' : ''}" data-k="${k}">
+      <span class="ln-pic"${f.pic ? ` style="background-image:url('${f.pic}')"` : ''}></span>
+      <span>${single ? `Yes, ${esc(name)}` : `Face ${k + 1}`}</span>${f.score != null ? `<small>${f === likely ? 'likely · ' : ''}${f.score.toFixed(2)}</small>` : ''}
+    </button>`).join('');
+  $('lnAsk').hidden = false;
+  return new Promise((resolve) => {
+    lnAnswer = (v) => { lnAnswer = null; cv.onclick = null; resolve(v); };
+    $('lnFaces').querySelectorAll('.ln-face').forEach((b) => { b.onclick = () => lnAnswer?.(faces[+b.dataset.k]); });
+    cv.onclick = (e) => {
+      const rc = cv.getBoundingClientRect();
+      const px = (e.clientX - rc.left) * (cv.width / rc.width) / s, py = (e.clientY - rc.top) * (cv.height / rc.height) / s;
+      // The face under the finger (with a margin), else the nearest one.
+      let best = null, bd = Infinity;
+      for (const f of faces) {
+        const b = f.box, m = b.w * 0.25;
+        const inside = px > b.x0 - m && px < b.x1 + m && py > b.y0 - m && py < b.y1 + m;
+        const d = Math.hypot(px - b.cx, py - b.cy) / (inside ? 10 : 1);
+        if (d < bd) { bd = d; best = f; }
+      }
+      if (best && bd < best.box.w * 1.5) lnAnswer?.(best);
+    };
+  });
+}
 
 /* ---------- Masks ---------- */
 let catalog = null, catalogLoading = null;

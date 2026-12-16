@@ -1,5 +1,11 @@
 # Changelog
 
+### 0.4.0 — 2026-12-16 — Face learner
+- Menu → Face learner (also in People): enter a name, choose or drop several photos (up to 60) — the person is learned from all of them at once, with progress
+- Photos with several faces ask *Who is …?*: tap the face in the photo or its picture below; once the person is known, the most similar face is marked
+- A single face that looks very different from the person's other photos is shown for a check (*Is this …?*); photos without a face are skipped
+- At the end: how many views were learned, the pictures of the learned faces, and which photos were skipped; stopping or closing keeps what was confirmed
+
 ### 0.3.2 — 2026-12-16 — Face pictures
 - Every learned view now keeps the aligned face picture it came from (224 × 224 JPEG, its centre is exactly the model input); the People list shows a picture of each person
 - Export: *Include face pictures* (optional) puts them into the file for other recognition tools; the dialog shows the size of the export with and without pictures; Import takes them over

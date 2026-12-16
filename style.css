@@ -308,3 +308,21 @@ body:not(.live) [data-live] { display: none; }
 
 /* Fullscreen: the viewer uses the whole screen */
 :fullscreen body { max-width: none; }
+
+/* ---------- Face learner ---------- */
+.ln-drop { padding: 22px 16px; margin: 12px 0 10px; }
+.ln-thumbs { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.ln-thumbs:empty { display: none; }
+.ln-thumbs img, .ln-thumbs .ln-pic { width: 52px; height: 52px; border-radius: 8px; object-fit: cover; border: 1px solid var(--border); background: var(--surface-2) center / 180% no-repeat; }
+.ln-progress { height: 6px; border-radius: 3px; background: var(--surface-2); overflow: hidden; margin: 4px 0 10px; }
+.ln-bar { height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+.ln-question { font-size: 17px; margin: 6px 0 2px; }
+.ln-pick { position: relative; background: #000; border-radius: 10px; overflow: hidden; display: flex; justify-content: center; }
+.ln-pick canvas { display: block; max-width: 100%; max-height: 52vh; cursor: pointer; touch-action: manipulation; }
+.ln-faces { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.ln-face { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px; border-radius: 10px; border: 2px solid var(--border); background: var(--surface-2); color: var(--text); font: inherit; font-size: 12px; cursor: pointer; }
+.ln-face .ln-pic { width: 64px; height: 64px; border-radius: 8px; background: #000 center / 180% no-repeat; }
+.ln-face.likely { border-color: var(--accent); }
+.ln-face:hover, .ln-face:focus-visible { border-color: var(--accent); outline: none; }
+.ln-face small { color: var(--text-secondary); }
+.ln-open { width: 100%; margin: 2px 0 8px; }

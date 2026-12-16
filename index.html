@@ -46,6 +46,7 @@
       <div class="dropdown" id="menu" hidden role="menu">
         <button type="button" role="menuitem" id="themeItem"><span class="mi-icon">◐</span><span id="themeLabel">Light mode</span></button>
         <button type="button" role="menuitem" id="peopleItem"><span class="mi-icon">👤</span>People</button>
+        <button type="button" role="menuitem" id="learnerItem"><span class="mi-icon">🎓</span>Face learner</button>
         <button type="button" role="menuitem" id="settingsItem"><span class="mi-icon">⚙</span>Settings</button>
         <button type="button" role="menuitem" id="helpItem"><span class="mi-icon">?</span>Help</button>
         <button type="button" role="menuitem" id="aboutItem"><span class="mi-icon">ⓘ</span>About</button>
@@ -226,12 +227,51 @@
   </div>
 </div>
 
+<!-- ===================== Face learner ===================== -->
+<div class="modal-bg" id="learnerModal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="learnerTitle">
+    <div class="modal-head"><h2 id="learnerTitle">Face learner</h2><button class="icon small" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <!-- Step 1: name and photos -->
+    <div id="lnStart">
+      <p class="modal-sub">Teach a person from several photos at once: enter the name and choose photos of that person. Where a photo shows several faces, you pick the right one.</p>
+      <div class="field"><input type="text" id="lnName" list="peopleNames" maxlength="40" placeholder="Name" autocomplete="off"></div>
+      <div class="drop ln-drop" id="lnDrop" tabindex="0" role="button" aria-label="Choose photos">
+        <svg class="drop-icon" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="9" cy="10" r="1.6" class="fill"/><path d="M4 17l5-4 3 2.5 3-3 5 4.5"/></svg>
+        <p><strong>Choose photos</strong><br>or drop them here</p>
+        <p class="drop-formats" id="lnCount">5–20 photos with different light and angles work best</p>
+      </div>
+      <input type="file" id="lnFiles" accept="image/*" multiple hidden>
+      <div class="ln-thumbs" id="lnThumbs"></div>
+      <div class="btn-row"><button class="btn-secondary" data-close>Cancel</button><button class="btn-primary" id="lnGo" disabled>Learn</button></div>
+    </div>
+    <!-- Step 2: going through the photos; asks when it is not clear which face it is -->
+    <div id="lnRun" hidden>
+      <div class="ln-progress"><div class="ln-bar" id="lnBar"></div></div>
+      <p class="modal-sub" id="lnStatus"></p>
+      <div id="lnAsk" hidden>
+        <h3 class="ln-question" id="lnQuestion"></h3>
+        <p class="hint" id="lnHint"></p>
+        <div class="ln-pick"><canvas id="lnCanvas"></canvas></div>
+        <div class="ln-faces" id="lnFaces"></div>
+        <div class="btn-row"><button class="btn-secondary" id="lnSkip">Not in this photo</button><button class="btn-secondary" id="lnStop">Stop</button></div>
+      </div>
+    </div>
+    <!-- Step 3: result -->
+    <div id="lnDone" hidden>
+      <p class="modal-sub" id="lnResult"></p>
+      <div class="ln-thumbs" id="lnLearned"></div>
+      <div class="btn-row"><button class="btn-secondary" id="lnMore">Learn more</button><button class="btn-primary" data-close>Done</button></div>
+    </div>
+  </div>
+</div>
+
 <!-- ===================== People ===================== -->
 <div class="modal-bg" id="peopleModal" hidden>
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="peopleTitle">
     <div class="modal-head"><h2 id="peopleTitle">People</h2><button class="icon small" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
     <label class="switch row"><input type="checkbox" id="peopleRecog"><span class="sw-label">Recognise known people<small>Runs on this device only; nothing is sent anywhere.</small></span></label>
     <div id="peopleList" class="people-list"></div>
+    <button class="btn-secondary ln-open" id="peopleLearner">🎓 Face learner — teach someone from several photos</button>
     <p class="hint" id="peopleEmpty">Nobody yet. Turn on recognition, then tap <em>Who is this?</em> on a face card — in the camera the app takes a few views while you turn your head a little; with photos, each photo adds one view.</p>
     <div id="peopleExportOpts">
       <label class="switch row"><input type="checkbox" id="peopleExportPics"><span class="sw-label">Include face pictures<small id="peopleExportPicsInfo"></small></span></label>
@@ -269,6 +309,7 @@
     </details>
     <details><summary>Recognising people</summary>
       <p>Switch on <em>Recognise</em> on the Faces card (or in menu → People). Tap <strong>Who is this?</strong> on a face card and enter a name: in the camera the app collects a few views over three seconds — turn your head a little; for photos each photo adds one view. From then on the name appears on that face, in photos and live. Several views (light, angles, glasses) make it surer. Faces below the similarity threshold stay <em>unknown</em>.</p>
+      <p><strong>Face learner</strong> (menu → Face learner, or in People): enter a name and choose several photos of that person — 5 to 20 with different light and angles work best. Photos with one face are learned at once; where a photo shows several faces, the app asks <em>Who is …?</em> and you tap the right face (the most likely one is marked, once the person is known). A single face that looks very different from the others is shown for a check, and photos without a face are skipped.</p>
       <p>Everything happens on this device: the recognition model is loaded from this site, nothing is sent anywhere, names and fingerprints stay in this browser (menu → People to rename or delete them). Only teach the app people who agree to it.</p>
       <p><strong>Export / Import</strong> (menu → People) saves the names and fingerprints as a JSON file, e.g. for another device. The fingerprints can only be compared with the same model (SFace, e.g. OpenCV's FaceRecognizerSF). Tick <em>Include face pictures</em> to add the aligned face picture of each view (224 × 224 px, about 15–20 KB each; the dialog shows the size of the file): other tools can then learn the people from these pictures.</p>
       <p>The people are kept in the storage of this browser, for this site only: another browser, another device, a private window or the app installed on an iPhone's home screen each have their own. Clearing the site data of the browser deletes them too — an export is the backup.</p>
