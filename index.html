@@ -45,6 +45,7 @@
       </button>
       <div class="dropdown" id="menu" hidden role="menu">
         <button type="button" role="menuitem" id="themeItem"><span class="mi-icon">◐</span><span id="themeLabel">Light mode</span></button>
+        <button type="button" role="menuitem" id="peopleItem"><span class="mi-icon">👤</span>People</button>
         <button type="button" role="menuitem" id="settingsItem"><span class="mi-icon">⚙</span>Settings</button>
         <button type="button" role="menuitem" id="helpItem"><span class="mi-icon">?</span>Help</button>
         <button type="button" role="menuitem" id="aboutItem"><span class="mi-icon">ⓘ</span>About</button>
@@ -135,7 +136,12 @@
 
     <aside class="side-col">
       <section class="card" id="facesCard">
-        <div class="card-head"><h2>Faces</h2><span class="ct-summary" id="facesSummary"></span></div>
+        <div class="card-head">
+          <h2>Faces</h2><span class="ct-summary" id="facesSummary"></span>
+          <label class="switch small" title="Recognise known people">
+            <input type="checkbox" id="recogToggle"><span class="sw-label">Recognise</span>
+          </label>
+        </div>
         <div id="faceList" class="face-list"></div>
         <p class="hint" id="faceEmpty">No face found yet. Faces should be lit and not too small; in photos they are searched for in several passes.</p>
       </section>
@@ -193,6 +199,44 @@
   </div>
 </div>
 
+<!-- ===================== Face recognition: notice and consent ===================== -->
+<div class="modal-bg" id="recogConsentModal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="recogConsentTitle">
+    <div class="modal-head"><h2 id="recogConsentTitle">Recognise faces?</h2><button class="icon small" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <p class="modal-sub">Face recognition turns every face into a fingerprint of 128 numbers and compares it with the people you teach the app. Then a name appears instead of just a number.</p>
+    <div class="consent-list">
+      <div class="info-row"><span class="info-ico">⬇</span><span><strong>Extra download, from this site only:</strong> the recognition model SFace (OpenCV, about 10 MB) and its runtime ONNX Runtime (Microsoft, about 15 MB) are loaded once from <span id="recogHost"></span>. No other server is contacted.</span></div>
+      <div class="info-row"><span class="info-ico">🔒</span><span><strong>Nothing leaves your device:</strong> no picture, fingerprint or name is sent anywhere. Everything is computed in this browser.</span></div>
+      <div class="info-row"><span class="info-ico">💾</span><span><strong>Kept in this browser:</strong> names and fingerprints stay here until you delete them (menu → People).</span></div>
+      <div class="info-row"><span class="info-ico">⚠</span><span><strong>Biometric data:</strong> face fingerprints identify people. Only teach the app people who agree to it.</span></div>
+    </div>
+    <div class="btn-row"><button class="btn-secondary" data-close>Not now</button><button class="btn-primary" id="recogConsentOk">Turn on recognition</button></div>
+  </div>
+</div>
+
+<!-- ===================== Teach a face ===================== -->
+<div class="modal-bg" id="teachModal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="teachTitle">
+    <div class="modal-head"><h2 id="teachTitle">Who is this?</h2><button class="icon small" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <p class="modal-sub" id="teachSub"></p>
+    <div class="field"><input type="text" id="teachName" list="peopleNames" maxlength="40" placeholder="Name" autocomplete="off"></div>
+    <datalist id="peopleNames"></datalist>
+    <p class="hint">An existing name adds this view to that person — more views (other light, angles, with and without glasses) make the recognition surer.</p>
+    <div class="btn-row"><button class="btn-secondary" data-close>Cancel</button><button class="btn-primary" id="teachOk">Save</button></div>
+  </div>
+</div>
+
+<!-- ===================== People ===================== -->
+<div class="modal-bg" id="peopleModal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="peopleTitle">
+    <div class="modal-head"><h2 id="peopleTitle">People</h2><button class="icon small" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <label class="switch row"><input type="checkbox" id="peopleRecog"><span class="sw-label">Recognise known people<small>Runs on this device only; nothing is sent anywhere.</small></span></label>
+    <div id="peopleList" class="people-list"></div>
+    <p class="hint" id="peopleEmpty">Nobody yet. Turn on recognition, then tap <em>Who is this?</em> on a face card — in the camera the app takes a few views while you turn your head a little; with photos, each photo adds one view.</p>
+    <div class="btn-row"><button class="btn-secondary danger-text" id="peopleClear">Delete everybody</button><button class="btn-primary" data-close>Done</button></div>
+  </div>
+</div>
+
 <!-- ===================== Help ===================== -->
 <div class="modal-bg" id="helpModal" hidden>
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
@@ -213,6 +257,10 @@
       <p>Tap a mask below the picture to put it on every face; tap it again to take it off, <em>None</em> takes all off. <strong>Face masks</strong> (tiger, skull …) lie on the 3D face and follow every expression — only one at a time. <strong>Head objects</strong> (glasses, crown, hat …) follow the head and can be combined; parts behind the head are hidden by it. Snapshots include the masks.</p>
       <p><strong>Own masks:</strong> <em>＋ Own</em> takes a picture painted in the face layout (see <a href="masks/face-uv-template.png" target="_blank" rel="noopener">template</a>), a .glb model in the face space (centimetres, x to the right, y up, z out of the face) or a mask.json together with its files. They are kept in this browser; ✕ removes them. How to add masks to the app itself is described in masks/README.md.</p>
     </details>
+    <details><summary>Recognising people</summary>
+      <p>Switch on <em>Recognise</em> on the Faces card (or in menu → People). Tap <strong>Who is this?</strong> on a face card and enter a name: in the camera the app collects a few views over three seconds — turn your head a little; for photos each photo adds one view. From then on the name appears on that face, in photos and live. Several views (light, angles, glasses) make it surer. Faces below the similarity threshold stay <em>unknown</em>.</p>
+      <p>Everything happens on this device: the recognition model is loaded from this site, nothing is sent anywhere, names and fingerprints stay in this browser (menu → People to rename or delete them). Only teach the app people who agree to it.</p>
+    </details>
     <details><summary>Speed</summary>
       <p>The detection runs on the graphics chip (GPU) in its own thread. On older devices choose 480p or fewer faces at once in the settings. The badge on the picture shows frames per second and the time per detection.</p>
     </details>
@@ -228,7 +276,7 @@
       <div><strong>Face me</strong><br><span class="hint">and I might agree · version <span id="aboutVersion"></span></span></div>
     </div>
     <p class="modal-sub">Faces, expressions and head gestures, traced in 3D — right in your browser. Pictures and camera frames never leave your device: no uploads, no tracking, no cookies.</p>
-    <p class="modal-sub">Face detection by <strong>MediaPipe Face Landmarker</strong> (Google, Apache License 2.0), included with the app.</p>
+    <p class="modal-sub">Face detection by <strong>MediaPipe Face Landmarker</strong> (Google, Apache License 2.0); masks drawn with <strong>three.js</strong> (MIT); recognising people with <strong>SFace</strong> (OpenCV Zoo, Apache License 2.0) on <strong>ONNX Runtime Web</strong> (Microsoft, MIT). All included with the app — nothing is loaded from other sites.</p>
     <p class="modal-sub" id="aboutEngine"></p>
     <p class="modal-sub">Part of <a href="https://apps.michels.world" target="_blank" rel="noopener">Michels Apps</a>.</p>
   </div>

@@ -2,7 +2,7 @@
 
 *and I might agree*
 
-A browser app that finds faces in photos and in the live camera, traces their features in 3D, reads expressions and head gestures and puts 3D masks on them. Several faces at once, each with its own number and colour. Everything runs on your device and nothing is uploaded.
+A browser app that finds faces in photos and in the live camera, traces their features in 3D, reads expressions and head gestures, puts 3D masks on them and — if you want — recognises the people you teach it. Several faces at once, each with its own number and colour. Everything runs on your device and nothing is uploaded.
 
 **Live at:** [face-me.michels.world](https://face-me.michels.world)
 
@@ -43,6 +43,13 @@ A browser app that finds faces in photos and in the live camera, traces their fe
 - **Own masks**: *＋ Own* (or dropping the files onto the app) takes a `mask.json` with its files, a picture in the face layout (face mask) or a `.glb` model (head object). They are kept in the browser (IndexedDB) and get a ✕ to remove them.
 - **More masks for the app itself**: a folder in `masks/` with a `mask.json` and its files plus a line in `masks/index.json`. See [masks/README.md](masks/README.md) for the format, the face layout template (`masks/face-uv-template.png`) and the coordinate system for models.
 
+### Recognising people (optional)
+- Off by default. **Recognise** on the Faces card (or menu → **People**) switches it on. The first time, a notice explains what happens and asks before anything is loaded: an extra download of about 25 MB **from this site only**, nothing is sent anywhere, names and fingerprints stay in the browser, face fingerprints are biometric data — only teach the app people who agree.
+- **Who is this?** on a face card: enter a name (or pick an existing one). In the camera the app collects up to 8 views over three seconds (turn your head a little); for photos each photo adds one view. More views in other light, angles, with and without glasses make it surer.
+- From then on the name appears on the face (label and card, with the similarity) — in photos and live, for several people at once. Faces below the threshold stay *Unknown*; *Not right? / add view* teaches the face again.
+- **People** (menu): rename, delete a person, delete everybody; the switch turns recognition on or off.
+- Accuracy in a test with 18 portraits of four people: all 29 pairs of the same person had a similarity of 0.59–1.0, all 107 pairs of different people at most 0.27 (threshold 0.40); in a family photo exactly the right one of five faces was recognised after learning from one portrait.
+
 ### Photos: thorough scan
 - The face detector inside the model is made for faces that fill a good part of the picture (selfies, webcams). Group photos are therefore scanned in addition in overlapping tiles (2×2, 3×3 and 4×4, a third overlap; small tiles are scaled up to at least 480 px). Faces cut off by a tile border are left to other tiles, and duplicates are merged by overlap. Up to 30 faces per photo.
 - Can be switched off in **Settings** (then only the whole picture is searched).
@@ -60,7 +67,7 @@ A browser app that finds faces in photos and in the live camera, traces their fe
 
 ## How it works
 
-Face me is vanilla HTML/CSS/JS without a build step. Third-party code: **MediaPipe Tasks Vision** (Google, Apache License 2.0, version 1.4.0) with its **Face Landmarker** model, and **three.js** (MIT License, r187) with its glTF loader for the masks. All of it is included in the repository (`vendor/`, `models/`), so no request goes to another site.
+Face me is vanilla HTML/CSS/JS without a build step. Third-party code: **MediaPipe Tasks Vision** (Google, Apache License 2.0, version 1.4.0) with its **Face Landmarker** model, **three.js** (MIT License, r187) with its glTF loader for the masks, and for recognising people **ONNX Runtime Web** (Microsoft, MIT License, 1.31.1, WebAssembly build) with the **SFace** model (OpenCV Zoo, Apache License 2.0). All of it is included in the repository (`vendor/`, `models/`), so no request goes to another site — checked by logging every request of the page, its workers and the service worker during a full run (all to the site itself).
 
 - **`engine.js`**: wraps the FaceLandmarker. It imports the WebAssembly loader (the ES-module variant `vision_wasm_module_internal.js`) itself and hands it to MediaPipe, so the same file works in a module worker and on the main thread. Uses the **GPU** (WebGL2; in the worker on an `OffscreenCanvas`) and falls back to the **CPU** (WebAssembly with SIMD, XNNPACK). There is one landmarker per running mode (video for the camera, image for photos), each made on first use, so switching never rebuilds a graph. Results are packed into flat `Float32Array`s (landmarks, blendshapes, 4×4 matrices) that are transferred without copying.
 - **`detector.worker.js` / `detector.js`**: the detection runs in a **Web Worker** (its own thread), so the page stays smooth. Camera frames are sent as transferred `ImageBitmap`s (at most 1280 px). **Latest frame only**: while the worker is busy, new frames are not queued, only drawn. If the worker can't start, `detector.js` runs the engine on the main thread instead (with the same interface).
@@ -78,6 +85,12 @@ Face me is vanilla HTML/CSS/JS without a build step. Third-party code: **MediaPi
 - **`maskcatalog.js`**: reads `masks/index.json` and the `mask.json` files, keeps own masks in IndexedDB (with their files as blobs) and imports dropped or chosen files.
 - **`facemodel.js`**: the canonical face model (468 points in cm, texture coordinates, 898 triangles), generated from MediaPipe's `canonical_face_model.obj`.
 - **In step**: while masks are on, `app.js` keeps the full camera frame it sends to the detector (`ImageBitmap`) and shows that frame when its result arrives.
+- **Recognition** — `recognize.js` in its own worker (`recognize.worker.js`, facade `recognizer.js`), so the detection never waits for it:
+  - **alignment**: the eye centres (mid points of the eye corners), the nose tip and the mouth corners from the landmarks are brought onto SFace's five reference points by a least-squares similarity transform and drawn into a 112 × 112 canvas (as OpenCV's `FaceRecognizerSF.alignCrop`);
+  - **fingerprint**: SFace (a MobileFaceNet) turns that into 128 numbers, scaled to length 1, so the dot product of two is their cosine similarity;
+  - **model**: the block-quantised variant (`int8bq`, 10.7 MB). Its export lists 174 unused graph inputs, which ONNX Runtime rejects; they were removed with the `onnx` Python package (nothing else changed). With `disable_quant_qdq` the int8 weights become float weights once at load: about 60 ms per face on the processor, instead of 370 ms with the plain int8 model;
+  - **matching** (`people.js`): best similarity over all views of each person, threshold 0.40 (SFace's own is 0.363); in the camera smoothed over successive fingerprints per face. Fingerprints are taken a few times a second from a copy of the analysed frame; while learning, more often.
+  - People are kept in IndexedDB (`store.js`, store `people`: name and up to 30 views).
 - `renderHooks` (exported by `app.js`) stays open for further add-ons: each hook gets `(ctx, faces, info)`; every face carries its pixel landmarks (x, y, z), the normalised landmarks, the 3×3 rotation, the MediaPipe 4×4 transformation matrix (column-major, translation in cm), pose and blendshapes.
 
 ## Files
@@ -93,13 +106,18 @@ Face me is vanilla HTML/CSS/JS without a build step. Third-party code: **MediaPi
 - `overlay.js`: drawing the face features
 - `view3d.js`: 3D wireframe view
 - `masks.js`: 3D mask renderer (three.js)
+- `recognize.js`, `recognize.worker.js`, `recognizer.js`: face recognition with SFace (alignment, fingerprints), its worker and facade
+- `people.js`: known people, matching and teaching
+- `store.js`: the browser database (IndexedDB) for own masks and people
 - `maskcatalog.js`: mask catalogue, own masks (IndexedDB), import
 - `facemodel.js`: canonical face model (points, texture coordinates, triangles)
 - `masks/`: the bundled masks (one folder each with `mask.json`, texture and/or `.glb`), `index.json`, `face-uv-template.png` and `README.md` (how to add masks)
 - `vendor/mediapipe/`: MediaPipe Tasks Vision 1.4.0 (`vision_bundle.mjs`, `wasm/`, `LICENSE`)
+- `vendor/onnxruntime/`: ONNX Runtime Web 1.31.1, WebAssembly build only (`ort.wasm.min.mjs`, `ort-wasm-simd-threaded.mjs/.wasm`), `LICENSE`
+- `models/face_recognition_sface_int8bq.onnx`: SFace (OpenCV Zoo, block-quantised, unused inputs removed), `models/LICENSE-sface.txt`
 - `vendor/three/`: three.js r187 (`three.module.js`, `three.core.js`, addons: GLTFLoader with its utils, RoomEnvironment; imports rewritten to relative paths, as the CSP allows no import map), `LICENSE`
 - `models/face_landmarker.task`: Face Landmarker model (float16)
-- `sw.js`: service worker (app files and masks stale-while-revalidate, all masks of `masks/index.json` cached at install; engine, model and three.js cache-first in a cache of their own)
+- `sw.js`: service worker (app files and masks stale-while-revalidate, all masks of `masks/index.json` cached at install; engine, model and three.js cache-first in a cache of their own; the recognition files only when recognition is switched on)
 - `manifest.json`: PWA manifest
 - `meta.json`, `_headers`: entry for the Michels Apps hub (CORS for `apps.michels.world`)
 - `netlify.toml`: security headers (CSP allows only this site, plus `'wasm-unsafe-eval'` for WebAssembly and `blob:` for reading own mask files)
@@ -113,9 +131,11 @@ Current **Chrome / Edge** (best: GPU in the worker), **Safari 17+** and **Firefo
 
 ## Privacy
 
-Photos and camera frames are processed only on your device and never leave it. No tracking, no cookies, no third-party requests. `localStorage` is used only for the theme and the settings; own masks are kept in the browser's IndexedDB until you remove them.
+Photos and camera frames are processed only on your device and never leave it. No tracking, no cookies, no third-party requests. `localStorage` is used only for the theme and the settings; own masks and — if you use recognition — the names and face fingerprints of the people you teach the app are kept in the browser's IndexedDB until you remove them. Face fingerprints are biometric data: only teach the app people who agree to it.
 
 ## License notes
 
 MediaPipe Tasks Vision, the Face Landmarker model and the canonical face model (`facemodel.js`): © Google LLC, Apache License 2.0 (see `vendor/mediapipe/LICENSE`).
 three.js: © three.js authors, MIT License (see `vendor/three/LICENSE`).
+ONNX Runtime Web: © Microsoft Corporation, MIT License (see `vendor/onnxruntime/LICENSE`).
+SFace model: OpenCV Zoo (Shenzhen Institute of Artificial Intelligence and Robotics for Society), Apache License 2.0 (see `models/LICENSE-sface.txt`).

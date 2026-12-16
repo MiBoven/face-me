@@ -4,8 +4,10 @@ import { Tracker, facePoints, bounds, rotation, headPose, expressions, gestures,
 import { drawFace } from './overlay.js';
 import { View3D } from './view3d.js';
 import { loadCatalog, importMaskFiles, removeOwnMask } from './maskcatalog.js';
+import * as People from './people.js';
+import { Recognizer } from './recognizer.js';
 
-export const VERSION = '0.2.2';
+export const VERSION = '0.3.0';
 
 /**
  * Hooks drawn on top of every frame, after the picture and before the overlay — the place
@@ -19,7 +21,7 @@ export const renderHooks = [];
 const $ = (id) => document.getElementById(id);
 const STORE = 'faceme-settings';
 const DEFAULTS = {
-  faces: 4, delegate: 'auto', res: 720, worker: true, smooth: true, scan: true, mirror: true, sync: true, masks: [],
+  faces: 4, delegate: 'auto', res: 720, worker: true, smooth: true, scan: true, mirror: true, sync: true, masks: [], recog: false, recogConsent: false,
   layers: { mesh: true, contours: true, irises: true, points: false, axes: true, labels: true },
 };
 const PHOTO_MAX_FACES = 30;
@@ -162,6 +164,7 @@ function showViewer(m) {
   $('viewer').hidden = false;
   if (!history.state?.viewer) history.pushState({ viewer: true }, '');
   initMasks();
+  if (settings.recog) startRecognition();
 }
 
 function showStart() {
@@ -275,8 +278,14 @@ async function detectLive(w, h) {
     const full = inStep() ? await createImageBitmap(video) : null;
     const bmp = await createImageBitmap(full || video, size);
     const ts = performance.now();
+    // Fingerprints for the recognition, in their own thread: a few times a second (more often while
+    // learning a face), from a copy of exactly this frame.
+    const every = tracker.tracks.some((t) => t.learning) ? 250 : 600;
+    const due = settings.recog && recognizer?.ready && !recognizer.busy && ts - lastEmbed >= every;
+    const ebmp = due ? await createImageBitmap(full || video, size) : null;
+    if (due) lastEmbed = ts;
     const r = await detector.detect(bmp, { mode: 'video', ts });
-    if (token !== liveToken || mode !== 'live') { full?.close(); return; }
+    if (token !== liveToken || mode !== 'live') { full?.close(); ebmp?.close(); return; }
     detFrames++;
     if (full && inStep()) {
       syncFrame?.close();
@@ -289,6 +298,7 @@ async function detectLive(w, h) {
       if (syncFrame) { syncFrame.close(); syncFrame = null; }
       process(r, true, ts);
     }
+    if (ebmp) embedFaces(ebmp, current.faces, true);
   } catch (e) {
     if (token === liveToken && !/restarted/.test(e.message)) console.warn('[Face me] detection failed:', e);
   } finally {
@@ -363,6 +373,7 @@ async function detectPhoto() {
     if (photo !== mine) return;
     tracker.reset();
     process(r, false, performance.now());
+    if (settings.recog) embedPhoto();
   } catch (e) {
     if (!/restarted/.test(e.message || '')) { console.error(e); toast(`Detection failed: ${e.message || e}`, 5000); }
   } finally {
@@ -413,12 +424,14 @@ function process(r, live, now) {
     const expr = expressions(t, blend, r.names, it.p, live);
     const gest = gestures(t, pose, now, live, R);
     const events = gest.filter((g) => g.until), statics = gest.filter((g) => !g.until);
+    const who = settings.recog ? t.who : null;
     return {
       id: t.id, color: t.color, track: t, box: it.box, R, matrix, pose, mirror,
       p: smoothPoints(t, it.p, live && settings.smooth),
       raw: r.landmarks.subarray(it.i * N * 3, (it.i + 1) * N * 3),
       blend: t.blend || blend, names: r.names, expr, events, statics,
-      chips: [...events, ...expr.slice().sort((a, b) => b.value - a.value), ...statics],
+      who,
+      chips: [...(who ? [{ emoji: '👤', label: who.name }] : []), ...events, ...expr.slice().sort((a, b) => b.value - a.value), ...statics],
     };
   }).sort((a, b) => a.id - b.id);
   current = { faces, ms: r.ms || 0, width: r.width, height: r.height, live };
@@ -480,6 +493,7 @@ function renderPanel(force) {
       el.className = 'face';
       el.innerHTML = `<div class="face-top"><span class="face-id"></span><span class="face-title"></span><span class="face-pose"></span></div>
         <div class="face-chips"></div>
+        <div class="face-who"></div>
         <div class="pose-gauges"><div class="gauge">Turn<b data-g="yaw"></b></div><div class="gauge">Up / down<b data-g="pitch"></b></div><div class="gauge">Tilt<b data-g="roll"></b></div></div>
         <div class="bars"></div>
         <details><summary>All 52 values</summary><div class="bars all"></div></details>`;
@@ -503,6 +517,7 @@ function renderPanel(force) {
       ...f.statics.map((c) => `<span class="fchip gesture">${c.emoji} ${esc(c.label)}</span>`),
     ];
     el.querySelector('.face-chips').innerHTML = chips.join('') || '<span class="fchip neutral">😐 Neutral</span>';
+    el.querySelector('.face-who').innerHTML = whoHtml(f);
     const bar = (b) => `<div class="bar"><span>${esc(words(b.name))}</span><div class="bar-track"><div class="bar-fill" style="width:${(b.value * 100).toFixed(0)}%"></div></div><span class="bar-val">${b.value.toFixed(2)}</span></div>`;
     el.querySelector('.bars').innerHTML = topBlend(f.blend, f.names, 5).map(bar).join('');
     const det = el.querySelector('details');
@@ -613,6 +628,212 @@ async function restartDetection() {
   inflight = false;
   if (mode === 'photo') detectPhoto();
 }
+
+/* ---------- Recognising people ---------- */
+let lastEmbed = 0;
+let recogStarting = null;
+let recognizer = null;     // SFace in its own worker, made when recognition is switched on
+
+/** Fingerprints for the given faces of a frame (bitmap = that frame), computed in the recognition
+    thread; the names follow when they arrive. */
+async function embedFaces(bitmap, faces, live) {
+  if (!faces.length || !recognizer?.ready || recognizer.busy) { bitmap.close(); return; }
+  const lm = new Float32Array(faces.length * N * 3);
+  faces.forEach((f, k) => lm.set(f.raw, k * N * 3));
+  const tracks = faces.map((f) => f.track);
+  const W = bitmap.width, H = bitmap.height;
+  try {
+    const e = await recognizer.embed(bitmap, lm, faces.length, W, H);
+    const now = performance.now();
+    tracks.forEach((t, k) => recognise(t, e.slice(k * 128, k * 128 + 128), live, now));
+    if (!live) reidentify(); else renderPanel(false);
+  } catch (err) { console.warn('[Face me] recognition failed:', err); }
+}
+
+async function embedPhoto() {
+  if (mode !== 'photo' || !photo || !recognizer?.ready || !current.faces.length) return;
+  embedFaces(await createImageBitmap(photo), current.faces, false);
+}
+let teachFor = null;   // track being named in the teach dialog
+
+/** Compares a fresh fingerprint with the known people and updates the track's name. */
+function recognise(t, e, live, now) {
+  t.embedding = e;
+  // Learning: collect views of this face (camera) until enough or the time is up.
+  if (t.learning) {
+    t.learning.samples.push(e);
+    if (t.learning.samples.length >= 8 || now > t.learning.until) finishLearning(t);
+  }
+  const list = People.scores(e);
+  const ema = t.idScores || (t.idScores = new Map());
+  for (const { person, score } of list) {
+    const old = ema.get(person.id);
+    ema.set(person.id, live && old != null ? old * 0.5 + score * 0.5 : score);
+  }
+  let best = null;
+  for (const { person } of list) {
+    const sc = ema.get(person.id);
+    if (!best || sc > best.score) best = { id: person.id, name: person.name, score: sc };
+  }
+  t.who = best && best.score >= People.THRESHOLD ? best : null;
+  t.checked = true;
+}
+
+/** Recomputes the names of the faces shown (after teaching, renaming or deleting). */
+function reidentify() {
+  for (const f of current.faces) {
+    const t = f.track;
+    t.idScores = null;
+    if (t.embedding) recognise(t, t.embedding, false, performance.now());
+    else t.who = null;
+    f.who = settings.recog ? t.who : null;
+    f.chips = [...(f.who ? [{ emoji: '👤', label: f.who.name }] : []), ...f.chips.filter((c) => c.emoji !== '👤')];
+  }
+  if (mode === 'photo') drawStage();
+  renderPanel(true);
+}
+
+function whoHtml(f) {
+  if (!settings.recog) return '<button type="button" class="who-btn" data-act="who" data-id="' + f.id + '">Who is this?</button>';
+  const t = f.track;
+  if (t.learning) return `<span class="who-learning">Learning ${esc(t.learning.name)}… turn your head a little</span>`;
+  let s = '';
+  if (f.who) s = `<span>👤 <span class="who-name">${esc(f.who.name)}</span></span><span class="who-score">similarity ${f.who.score.toFixed(2)}</span>`;
+  else if (t.checked) s = '<span class="who-unknown">Unknown</span>';
+  else s = '<span class="who-unknown">…</span>';
+  return s + `<button type="button" class="who-btn" data-act="who" data-id="${f.id}">${f.who ? 'Not right? / add view' : 'Who is this?'}</button>`;
+}
+
+async function startRecognition() {
+  if (recognizer?.ready) return;
+  recogStarting ||= (async () => {
+    toast('Loading face recognition…', 2500);
+    try {
+      recognizer ||= new Recognizer();
+      await Promise.all([recognizer.init(settings.worker), People.loadPeople()]);
+      renderPanel(true);
+      if (mode === 'photo') embedPhoto();
+    } catch (e) {
+      console.error(e);
+      toast(`Face recognition could not start: ${e.message || e}`, 6000);
+      settings.recog = false; saveSettings(); syncRecogUI();
+    }
+  })();
+  try { await recogStarting; } finally { recogStarting = null; }
+}
+
+/** Switches recognition on (after the notice, the first time) or off. */
+function setRecognition(on) {
+  if (on && !settings.recogConsent) {
+    $('recogHost').textContent = location.host || 'this site';
+    openModal('recogConsentModal');
+    syncRecogUI();
+    return;
+  }
+  settings.recog = on;
+  saveSettings();
+  syncRecogUI();
+  if (on) startRecognition();
+  else reidentify();
+}
+$('recogConsentOk').onclick = () => {
+  settings.recogConsent = true;
+  closeModal($('recogConsentModal'));
+  setRecognition(true);
+};
+
+function syncRecogUI() {
+  $('recogToggle').checked = settings.recog;
+  $('peopleRecog').checked = settings.recog;
+}
+$('recogToggle').onchange = (e) => setRecognition(e.target.checked);
+$('peopleRecog').onchange = (e) => setRecognition(e.target.checked);
+syncRecogUI();
+
+// "Who is this?" on a face card
+$('faceList').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-act="who"]');
+  if (!b) return;
+  e.stopPropagation();
+  if (!settings.recog) { setRecognition(true); return; }
+  const f = current.faces.find((x) => x.id === +b.dataset.id);
+  if (!f) return;
+  if (!recognizer?.ready) { toast('Face recognition is still loading…'); return; }
+  teachFor = f.track;
+  $('teachSub').textContent = mode === 'live'
+    ? `Face ${f.id}: the app takes a few views over three seconds — turn your head a little.`
+    : `Face ${f.id} in this photo.`;
+  $('teachName').value = f.who?.name || '';
+  $('peopleNames').innerHTML = People.listPeople().map((p) => `<option value="${esc(p.name)}">`).join('');
+  openModal('teachModal');
+  setTimeout(() => $('teachName').focus(), 50);
+});
+
+async function teachNow() {
+  const name = $('teachName').value.trim();
+  if (!name) { $('teachName').focus(); return; }
+  const t = teachFor;
+  closeModal($('teachModal'));
+  if (!t) return;
+  if (mode === 'live') {
+    t.learning = { name, samples: t.embedding ? [t.embedding] : [], until: performance.now() + 3200 };
+    renderPanel(true);
+    return;
+  }
+  if (!t.embedding) { toast('No fingerprint for this face yet — try again in a moment.'); return; }
+  try {
+    const { added } = await People.teach(name, [t.embedding]);
+    toast(added ? `${name} learned from this photo` : `${name} already knows this view`);
+    reidentify();
+  } catch (e) { toast(e.message || String(e), 5000); }
+}
+$('teachOk').onclick = teachNow;
+$('teachName').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); teachNow(); } };
+
+async function finishLearning(t) {
+  const { name, samples } = t.learning;
+  t.learning = null;
+  try {
+    const { added, person } = await People.teach(name, samples);
+    toast(`${person.name}: ${added} new view${added === 1 ? '' : 's'} learned (${person.samples.length} in all)`);
+    reidentify();
+  } catch (e) { toast(e.message || String(e), 5000); }
+}
+
+// People dialog
+async function renderPeople() {
+  await People.loadPeople();
+  const list = People.listPeople();
+  $('peopleEmpty').hidden = list.length > 0;
+  $('peopleClear').hidden = list.length === 0;
+  $('peopleList').innerHTML = list.map((p) => `<div class="person" data-id="${p.id}">
+      <span class="person-name">👤 ${esc(p.name)}</span>
+      <span class="person-meta">${p.samples.length} view${p.samples.length === 1 ? '' : 's'}</span>
+      <button class="icon small" data-act="rename" title="Rename" aria-label="Rename ${esc(p.name)}"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg></button>
+      <button class="icon small" data-act="forget" title="Delete" aria-label="Delete ${esc(p.name)}"><svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/></svg></button>
+    </div>`).join('');
+}
+$('peopleItem').onclick = async () => { syncRecogUI(); await renderPeople(); openModal('peopleModal'); };
+$('peopleList').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-act]');
+  if (!b) return;
+  const id = b.closest('.person').dataset.id;
+  const p = People.listPeople().find((x) => x.id === id);
+  if (!p) return;
+  if (b.dataset.act === 'rename') {
+    const name = prompt('New name', p.name);
+    if (name && name.trim()) await People.renamePerson(id, name);
+  } else if (!confirm(`Delete ${p.name} and all fingerprints?`)) return;
+  else await People.forgetPerson(id);
+  await renderPeople();
+  reidentify();
+});
+$('peopleClear').onclick = async () => {
+  if (!confirm('Delete everybody and all fingerprints from this browser?')) return;
+  await People.forgetAll();
+  await renderPeople();
+  reidentify();
+};
 
 /* ---------- Masks ---------- */
 let catalog = null, catalogLoading = null;

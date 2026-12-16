@@ -6,3 +6,5 @@
 *.task binary
 *.png binary
 *.ico binary
+*.onnx binary
+*.glb binary

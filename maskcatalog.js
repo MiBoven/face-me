@@ -1,40 +1,12 @@
 /* Face me — mask catalogue: the masks of the masks/ folder and the user's own (kept in the browser).
    Kept apart from the renderer, so three.js is only loaded once a mask is switched on. */
 
-const DB = 'faceme';
-const STORE = 'masks';
+import { all, put, remove } from './store.js';
 
-function db() {
-  return new Promise((resolve, reject) => {
-    const r = indexedDB.open(DB, 1);
-    r.onupgradeneeded = () => r.result.createObjectStore(STORE, { keyPath: 'id' });
-    r.onsuccess = () => resolve(r.result);
-    r.onerror = () => reject(r.error);
-  });
-}
-async function dbAll() {
-  try {
-    const d = await db();
-    return await new Promise((res, rej) => {
-      const q = d.transaction(STORE).objectStore(STORE).getAll();
-      q.onsuccess = () => res(q.result || []); q.onerror = () => rej(q.error);
-    });
-  } catch (e) { return []; }
-}
-async function dbPut(rec) {
-  const d = await db();
-  return new Promise((res, rej) => {
-    const t = d.transaction(STORE, 'readwrite'); t.objectStore(STORE).put(rec);
-    t.oncomplete = () => res(); t.onerror = () => rej(t.error);
-  });
-}
-async function dbDelete(id) {
-  const d = await db();
-  return new Promise((res, rej) => {
-    const t = d.transaction(STORE, 'readwrite'); t.objectStore(STORE).delete(id);
-    t.oncomplete = () => res(); t.onerror = () => rej(t.error);
-  });
-}
+const STORE = 'masks';
+const dbAll = () => all(STORE);
+const dbPut = (rec) => put(STORE, rec);
+const dbDelete = (id) => remove(STORE, id);
 
 const num = (v, d) => (typeof v === 'number' && isFinite(v) ? v : d);
 const vec = (v, d) => (Array.isArray(v) && v.length === 3 ? v.map((x, i) => num(x, d[i])) : d);

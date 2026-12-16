@@ -1,5 +1,12 @@
 # Changelog
 
+### 0.3.0 — 2026-12-16 — Recognising people
+- Optional face recognition with SFace (OpenCV Zoo, Apache 2.0) on ONNX Runtime Web (MIT), both included — loaded from this site only when switched on, nothing is sent anywhere (checked request by request)
+- Notice and consent before it is used the first time: extra download, everything stays on the device, biometric data, only people who agree
+- *Who is this?* on a face card teaches a name: several views from the camera (three seconds), one per photo; names appear on the faces in photos and live, with the similarity; unknown faces stay *Unknown*
+- Menu → People: rename, delete one or everybody, switch recognition on or off
+- Recognition runs in a thread of its own, so the detection keeps its speed; block-quantised model (10.7 MB) at float speed (about 60 ms per face)
+
 ### 0.2.2 — 2026-12-16 — Clean updates
 - When a new version takes over while the app is open, the start screen reloads at once and the viewer offers *Reload* — before, old and new files could mix until the next start (e.g. new mask models with the old mask renderer)
 

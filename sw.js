@@ -1,7 +1,9 @@
 /* Face me service worker — offline support.
    App files and masks: stale-while-revalidate. Face model, MediaPipe and three.js (≈20 MB):
-   cache-first in a cache of their own that survives app updates. */
-const CACHE = 'faceme-v0.2.2';
+   cache-first in a cache of their own that survives app updates. The face recognition files
+   (SFace, ONNX Runtime, ≈25 MB) are not fetched ahead: only when recognition is switched on,
+   then they are kept in the same cache. */
+const CACHE = 'faceme-v0.3.0';
 const ENGINE_CACHE = 'faceme-engine-mp1.4.0';
 const ASSETS = [
   '/',
@@ -18,6 +20,11 @@ const ASSETS = [
   '/maskcatalog.js',
   '/masks.js',
   '/facemodel.js',
+  '/store.js',
+  '/people.js',
+  '/recognize.js',
+  '/recognize.worker.js',
+  '/recognizer.js',
   '/masks/index.json',
   '/masks/face-uv-template.png',
   '/manifest.json',
