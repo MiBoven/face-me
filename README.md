@@ -72,7 +72,8 @@ Face me is vanilla HTML/CSS/JS without a build step. Third-party code: **MediaPi
 - **`masks.js`**: the mask renderer (three.js, loaded only once a mask is switched on). It draws into an own WebGL canvas in **picture space** (orthographic camera, 1 unit = 1 pixel), which is then put onto the stage through `renderHooks` (after the picture, before the overlay; mirrored like the picture). Per face:
   - the **face mesh** from the 478 landmarks (x, y in pixels, z in the same scale), with the triangles and texture coordinates of the canonical face model; the face mask texture goes on it (Lambert, lit part = `shading`, the rest unlit);
   - the **head transform**, fitted to exactly these points: rotation by Horn's quaternion method (largest eigenvector of a 4×4 matrix, Jacobi), scale and position by least squares — so objects sit on the visible face, also for faces found in photo tiles;
-  - an **invisible head** (the face mesh and a skull ellipsoid, depth only) that hides the parts of objects behind the head;
+  - an **invisible head** (the face mesh and a skull ellipsoid behind the face surface, depth only) that hides the parts of objects behind the head;
+  - two passes: first the face masks (with their own depth), then, after clearing the depth, the invisible head and the objects — so the head never hides a face mask and objects lie on top of it;
   - the **objects** (glTF scenes, cloned per face) in the head transform. Lighting: room environment (PMREM) plus a light from the upper front.
 - **`maskcatalog.js`**: reads `masks/index.json` and the `mask.json` files, keeps own masks in IndexedDB (with their files as blobs) and imports dropped or chosen files.
 - **`facemodel.js`**: the canonical face model (468 points in cm, texture coordinates, 898 triangles), generated from MediaPipe's `canonical_face_model.obj`.

@@ -73,8 +73,9 @@ A `.glb` (glTF 2.0 binary) in the **face space of the canonical face model**:
   outer eye corners ≈ (±4.4, 2.7, 3.2), the face is about 15.5 cm wide.
 
 The head itself hides what is behind it: the face mesh and an ellipsoid for the skull
-(centre (0, 1.2, −3.2), radii 7.4 × 10.2 × 9.6 cm) are drawn invisibly first. Brims, ears and
-glasses arms behind the head are therefore hidden automatically.
+(centre (0, 1.2, −4.6), radii 7.3 × 10 × 7.6 cm, kept behind the face surface) are drawn invisibly first.
+Brims, ears and glasses arms behind the head are therefore hidden automatically. Face masks are drawn in a
+pass of their own before that, so the head never hides them; objects always lie on top of a face mask.
 
 Materials: use glTF PBR materials (base colour, metalness, roughness). The scene has soft room
 lighting and a light from the upper front. Animations are not played (yet).

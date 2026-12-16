@@ -1,5 +1,9 @@
 # Changelog
 
+### 0.2.1 — 2026-12-16 — Masks sit right
+- Face masks had holes (forehead, eyes, cheeks): the invisible skull reached in front of the face. It now stays behind the face surface, and face masks are drawn in a pass of their own, so the head can never hide them (also no more flicker on phone graphics chips)
+- Crown, top hat, bunny ears and Viking helmet sat too high: lowered onto the head and tilted back less
+
 ### 0.2.0 — 2026-12-16 — 3D masks
 - Masks strip below the picture: tap to put a mask on every face, tap again to take it off, None for all off; the choice is remembered
 - Face masks on the 3D face mesh that follow every expression: Tiger, Skull, Cyborg, Venetian, Clown (eyes and mouth stay open)

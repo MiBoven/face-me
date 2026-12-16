@@ -1,7 +1,7 @@
 /* Face me service worker — offline support.
    App files and masks: stale-while-revalidate. Face model, MediaPipe and three.js (≈20 MB):
    cache-first in a cache of their own that survives app updates. */
-const CACHE = 'faceme-v0.2.0';
+const CACHE = 'faceme-v0.2.1';
 const ENGINE_CACHE = 'faceme-engine-mp1.4.0';
 const ASSETS = [
   '/',

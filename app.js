@@ -5,7 +5,7 @@ import { drawFace } from './overlay.js';
 import { View3D } from './view3d.js';
 import { loadCatalog, importMaskFiles, removeOwnMask } from './maskcatalog.js';
 
-export const VERSION = '0.2.0';
+export const VERSION = '0.2.1';
 
 /**
  * Hooks drawn on top of every frame, after the picture and before the overlay — the place

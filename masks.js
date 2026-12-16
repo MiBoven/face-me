@@ -102,10 +102,13 @@ export class MaskRenderer {
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
     pmrem.dispose();
     this.scene.environmentIntensity = 0.9;
-    this.scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+    // Lights shine in both passes (layer 0: head and objects, layer 1: face masks).
+    const ambient = new THREE.AmbientLight(0xffffff, 0.55);
     const sun = new THREE.DirectionalLight(0xffffff, 1.6);
     sun.position.set(-0.4, 0.8, 1);
-    this.scene.add(sun);
+    ambient.layers.enableAll(); sun.layers.enableAll();
+    this.scene.add(ambient, sun);
+    this.renderer.autoClear = false;
     this.camera = new THREE.OrthographicCamera(0, 1, 0, -1, -100000, 100000);
 
     this.loader = new GLTFLoader();
@@ -171,8 +174,8 @@ export class MaskRenderer {
     return new THREE.MeshLambertMaterial({
       map: this.faceTex, emissiveMap: this.faceTex, emissive: 0xffffff,
       emissiveIntensity: 1 - f.shading, color: new THREE.Color(f.shading, f.shading, f.shading),
-      transparent: true, opacity: f.opacity, depthWrite: false,
-      polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+      // Own pass with its own depth (only against itself), see render().
+      transparent: true, opacity: f.opacity, depthWrite: true, depthTest: true,
     });
   }
 
@@ -191,15 +194,16 @@ export class MaskRenderer {
     slot.head = new THREE.Group();
     slot.head.matrixAutoUpdate = false;
     const skull = new THREE.Mesh(this.skullGeo, this.occluderMat);
-    skull.position.set(0, 1.2, -3.2);
-    skull.scale.set(7.4, 10.2, 9.6);
+    // Kept behind the face surface everywhere, so it never covers the face itself.
+    skull.position.set(0, 1.2, -4.6);
+    skull.scale.set(7.3, 10, 7.6);
     skull.renderOrder = -10;
     slot.head.add(skull);
     this.scene.add(slot.head);
     if (this.faceDef) {
       slot.face = new THREE.Mesh(geo, this._faceMaterial());
       slot.face.frustumCulled = false;
-      slot.face.renderOrder = 5;
+      slot.face.layers.set(1);
       this.scene.add(slot.face);
     }
     for (const o of this.objects) {
@@ -254,7 +258,15 @@ export class MaskRenderer {
       slot.occluder.visible = slot.head.visible = false;
       if (slot.face) slot.face.visible = false;
     }
-    this.renderer.render(this.scene, cam);
+    // Pass 1: face masks, painted onto the face. Pass 2 (fresh depth): the invisible head and the
+    // objects — so the head can never hide a face mask, while glasses still lie on top of it.
+    const r = this.renderer;
+    r.clear();
+    cam.layers.set(1);
+    r.render(this.scene, cam);
+    r.clearDepth();
+    cam.layers.set(0);
+    r.render(this.scene, cam);
     return this.canvas;
   }
 }
