@@ -21,6 +21,10 @@ const SIZE = 112;
 // (left/right as seen in the picture) — the same points OpenCV's FaceRecognizerSF uses.
 const DST = [[38.2946, 51.6963], [73.5318, 51.5014], [56.0252, 71.7366], [41.5493, 92.3655], [70.7299, 92.2041]];
 const N3 = 478 * 3;
+// Face pictures (only when asked for, e.g. while learning a face): 224 × 224 JPEG with the same
+// alignment, the face in the middle — its centre 112 × 112 is exactly the model's input.
+export const PIC = 224;
+const PIC_SHIFT = (PIC - SIZE) / 2;
 
 /** The five points from the MediaPipe landmarks of face i (pixels, as seen in the picture). */
 function fivePoints(lm, i, W, H) {
@@ -57,17 +61,36 @@ export async function createRecognizer() {
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   ctx.imageSmoothingQuality = 'high';
   const data = new Float32Array(3 * SIZE * SIZE);
+  let pic = null;
+
+  /** The aligned face as a 224 × 224 JPEG data URL. */
+  async function picture(src, t, W, H) {
+    pic ||= new OffscreenCanvas(PIC, PIC);
+    const c = pic.getContext('2d');
+    c.imageSmoothingQuality = 'high';
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.fillStyle = '#000'; c.fillRect(0, 0, PIC, PIC);
+    c.setTransform(t.a, t.b, -t.b, t.a, t.tx + PIC_SHIFT, t.ty + PIC_SHIFT);
+    c.drawImage(src, 0, 0, W, H);
+    const bytes = new Uint8Array(await (await pic.convertToBlob({ type: 'image/jpeg', quality: 0.88 })).arrayBuffer());
+    let bin = '';
+    for (let k = 0; k < bytes.length; k += 0x8000) bin += String.fromCharCode(...bytes.subarray(k, k + 0x8000));
+    return 'data:image/jpeg;base64,' + btoa(bin);
+  }
 
   return {
     /**
      * Fingerprints of some faces of a picture. src: ImageBitmap/canvas the landmarks belong to;
      * lm: normalised landmarks of all faces; which: face indices. Returns Float32Array(which.length × 128),
      * each fingerprint scaled to length 1 (so the dot product of two is their cosine similarity).
+     * With pictures, also returns the aligned face pictures (data URLs): { data, pictures }.
      */
-    async embed(src, lm, which, W = src.width, H = src.height) {
+    async embed(src, lm, which, W = src.width, H = src.height, pictures = false) {
       const out = new Float32Array(which.length * DIM);
+      const pics = pictures ? [] : null;
       for (let n = 0; n < which.length; n++) {
         const t = similarity(fivePoints(lm, which[n], W, H));
+        if (pics) pics.push(await picture(src, t, W, H));
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         ctx.fillStyle = '#000'; ctx.fillRect(0, 0, SIZE, SIZE);
         // (x, y) → (a·x − b·y + tx, b·x + a·y + ty), and the picture is drawn at its own size.
@@ -85,7 +108,7 @@ export async function createRecognizer() {
         len = Math.sqrt(len) || 1;
         for (let k = 0; k < DIM; k++) out[n * DIM + k] = f[k] / len;
       }
-      return out;
+      return { data: out, pictures: pics };
     },
   };
 }

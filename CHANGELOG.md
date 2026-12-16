@@ -1,5 +1,11 @@
 # Changelog
 
+### 0.3.2 — 2026-12-16 — Face pictures
+- Every learned view now keeps the aligned face picture it came from (224 × 224 JPEG, its centre is exactly the model input); the People list shows a picture of each person
+- Export: *Include face pictures* (optional) puts them into the file for other recognition tools; the dialog shows the size of the export with and without pictures; Import takes them over
+- Learning in the camera no longer gets lost when the face leaves the picture or the camera is closed within the three seconds — what was collected is saved, or a message says that nothing was caught
+- The browser is asked to keep the people when space runs short (persistent storage); a database that can't be read now shows an error instead of an empty list; an older open tab no longer blocks a database upgrade
+
 ### 0.3.1 — 2026-12-16 — Export people
 - People → Export: a JSON file with names, fingerprints and a full description of model, alignment, normalisation, metric and threshold
 - People → Import: adds the people of such a file (merged by name); files of another model are refused

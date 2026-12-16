@@ -1,4 +1,5 @@
-/* Face me — known people: names with face fingerprints (SFace embeddings), kept in this browser only. */
+/* Face me — known people: names with face fingerprints (SFace embeddings) and, for each view, the
+   aligned face picture it was made from; kept in this browser only. */
 import { all, put, remove, clear } from './store.js';
 
 /** Cosine similarity from which a face counts as that person. SFace's own threshold is 0.363;
@@ -12,9 +13,24 @@ let people = [];
 const dot = (a, b) => { let s = 0; for (let k = 0; k < a.length; k++) s += a[k] * b[k]; return s; };
 
 export async function loadPeople() {
-  people = (await all(STORE)).sort((a, b) => a.name.localeCompare(b.name));
+  people = (await all(STORE, true)).sort((a, b) => a.name.localeCompare(b.name));
+  for (const p of people) {
+    p.pictures ||= [];
+    while (p.pictures.length < p.samples.length) p.pictures.push(null);
+  }
   return people;
 }
+
+/** Asks the browser to keep the people even when space runs short (it may still say no). */
+let persistAsked = false;
+function keepStorage() {
+  if (persistAsked || !navigator.storage?.persist) return;
+  persistAsked = true;
+  navigator.storage.persisted().then((yes) => yes || navigator.storage.persist()).catch(() => {});
+}
+
+/** A face picture of the person (the first view that has one), or null. */
+export function avatar(p) { return p.pictures?.find(Boolean) || null; }
 
 export function listPeople() { return people; }
 
@@ -24,24 +40,31 @@ export function scores(e) {
     .sort((a, b) => b.score - a.score);
 }
 
-/** Adds fingerprints to a person (made if the name is new). Near-identical views are skipped. */
-export async function teach(name, embeddings) {
+/** Adds fingerprints (and their face pictures, if any) to a person (made if the name is new).
+    Near-identical views are skipped. */
+export async function teach(name, embeddings, pictures = []) {
   name = name.trim().slice(0, 40);
   if (!name) throw new Error('Please enter a name.');
   let p = people.find((x) => x.name.toLowerCase() === name.toLowerCase());
   if (!p) {
-    p = { id: `p${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, name, samples: [], created: Date.now() };
+    p = { id: `p${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, name, samples: [], pictures: [], created: Date.now() };
     people.push(p);
   }
   let added = 0;
-  for (const e of embeddings) {
-    if (p.samples.some((s) => dot(s, e) > 0.97)) continue;
+  embeddings.forEach((e, k) => {
+    const same = p.samples.findIndex((s) => dot(s, e) > 0.97);
+    if (same >= 0) { if (!p.pictures[same] && pictures[k]) p.pictures[same] = pictures[k]; return; }
     p.samples.push(Float32Array.from(e));
+    p.pictures.push(pictures[k] || null);
     added++;
-  }
+  });
   // Keep the newest views when there are too many.
-  if (p.samples.length > MAX_SAMPLES) p.samples = p.samples.slice(-MAX_SAMPLES);
+  if (p.samples.length > MAX_SAMPLES) {
+    p.samples = p.samples.slice(-MAX_SAMPLES);
+    p.pictures = p.pictures.slice(-MAX_SAMPLES);
+  }
   await put(STORE, p);
+  keepStorage();
   people.sort((a, b) => a.name.localeCompare(b.name));
   return { person: p, added };
 }
@@ -82,20 +105,41 @@ export const MODEL_INFO = {
   compatible: 'OpenCV FaceRecognizerSF with the SFace model (feature() + match() with FR_COSINE); not with other face recognition models',
 };
 
-/** All people as a plain object for a JSON file. */
-export function exportData() {
+export const PICTURE_INFO = {
+  type: 'JPEG as data URL, one per fingerprint (null where a view has none, e.g. views learned before version 0.3.2)',
+  size: '224 × 224',
+  alignment: 'the same alignment as the fingerprints, shifted by 56 px: the centre 112 × 112 is exactly the model input (also the usual ArcFace/InsightFace 112 × 112 alignment); the margin lets other tools find the face themselves',
+};
+
+/** All people as a plain object for a JSON file; with pictures, also the face pictures. */
+export function exportData({ pictures = false } = {}) {
   return {
     format: 'face-me-people',
     version: 1,
     exported: new Date().toISOString(),
     app: 'Face me (https://face-me.michels.world)',
     model: MODEL_INFO,
+    ...(pictures ? { pictures: PICTURE_INFO } : {}),
     people: people.map((p) => ({
       name: p.name,
       created: new Date(p.created || Date.now()).toISOString(),
       fingerprints: p.samples.map((s) => Array.from(s, (v) => Math.round(v * 1e6) / 1e6)),
+      ...(pictures ? { pictures: p.samples.map((_, k) => p.pictures?.[k] || null) } : {}),
     })),
   };
+}
+
+/** The export as JSON text. */
+export const exportText = (opts) => JSON.stringify(exportData(opts), null, 1);
+
+/** Sizes (bytes) of the export without and with pictures, and how many views have a picture. */
+export function exportSizes() {
+  const views = people.reduce((n, p) => n + p.samples.length, 0);
+  const withPic = people.reduce((n, p) => n + p.samples.filter((_, k) => p.pictures?.[k]).length, 0);
+  const plain = exportText().length;
+  // The pictures are plain ASCII (base64), so their characters are bytes.
+  const pics = people.reduce((n, p) => n + p.samples.reduce((m, _, k) => m + (p.pictures?.[k]?.length || 4) + 2, 0), 0);
+  return { views, withPic, plain, pictures: plain + pics + 400 };
 }
 
 /** Adds the people of an exported file (same names are merged). Returns { people, views }. */
@@ -109,7 +153,13 @@ export async function importData(data) {
     const list = (p.fingerprints || []).filter((f) => Array.isArray(f) && f.length === MODEL_INFO.dimensions && f.every((v) => typeof v === 'number' && isFinite(v)))
       .map((f) => { const a = Float32Array.from(f); let l = 0; for (const v of a) l += v * v; l = Math.sqrt(l) || 1; return a.map((v) => v / l); });
     if (!p.name || !list.length) continue;
-    const { added } = await teach(String(p.name), list);
+    // Face pictures, if the file has them (one per fingerprint, in the same order).
+    const ok = (f) => Array.isArray(f) && f.length === MODEL_INFO.dimensions && f.every((v) => typeof v === 'number' && isFinite(v));
+    const pics = (p.fingerprints || []).map((f, k) => {
+      const pic = p.pictures?.[k];
+      return ok(f) ? (typeof pic === 'string' && /^data:image\/(jpeg|png|webp);base64,/.test(pic) && pic.length < 400000 ? pic : null) : undefined;
+    }).filter((x) => x !== undefined);
+    const { added } = await teach(String(p.name), list, pics);
     count++; views += added;
   }
   return { people: count, views };

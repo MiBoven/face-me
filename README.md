@@ -68,6 +68,16 @@ for face in detector.detect(img)[1] or []:
     best = max(((p['name'], max(float(np.dot(f, v)) for v in p['fingerprints'])) for p in people['people']), key=lambda x: x[1])
     print(best if best[1] >= people['model']['threshold'] else 'unknown')
 ```
+#### Face pictures in the export (optional)
+For tools with other models the fingerprints are useless — but they can learn the people from pictures. Tick **Include face pictures** in menu → People → Export: each fingerprint then gets the face picture it was made from, as a JPEG data URL (`people[].pictures[k]` belongs to `people[].fingerprints[k]`, `null` where a view has none). The pictures are 224 × 224 px with the same alignment as the fingerprints shifted by 56 px: the **centre 112 × 112 is exactly the SFace input** and also the usual ArcFace/InsightFace alignment (same five reference points), and the margin lets tools with their own face detector (dlib / `face_recognition`, …) find the face. About 15–20 KB per view; the dialog shows the size of the file before saving. Pictures are kept for views learned from version 0.3.2 on; older views have none.
+
+```python
+import base64, json
+for p in json.load(open('face-me-people-20261216.json'))['people']:
+    for k, pic in enumerate(p.get('pictures') or []):
+        if pic: open(f"{p['name']}-{k}.jpg", 'wb').write(base64.b64decode(pic.split(',', 1)[1]))
+```
+
 - Accuracy in a test with 18 portraits of four people: all 29 pairs of the same person had a similarity of 0.59–1.0, all 107 pairs of different people at most 0.27 (threshold 0.40); in a family photo exactly the right one of five faces was recognised after learning from one portrait.
 
 ### Photos: thorough scan
@@ -151,7 +161,7 @@ Current **Chrome / Edge** (best: GPU in the worker), **Safari 17+** and **Firefo
 
 ## Privacy
 
-Photos and camera frames are processed only on your device and never leave it. No tracking, no cookies, no third-party requests. `localStorage` is used only for the theme and the settings; own masks and — if you use recognition — the names and face fingerprints of the people you teach the app are kept in the browser's IndexedDB until you remove them. Face fingerprints are biometric data: only teach the app people who agree to it.
+Photos and camera frames are processed only on your device and never leave it. No tracking, no cookies, no third-party requests. `localStorage` is used only for the theme and the settings; own masks and — if you use recognition — the names, face fingerprints and small aligned face pictures of the people you teach the app are kept in the browser's IndexedDB until you remove them. Face fingerprints are biometric data: only teach the app people who agree to it.
 
 ## License notes
 

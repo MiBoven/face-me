@@ -41,15 +41,16 @@ export class Recognizer {
   }
 
   /** Fingerprints (count × 128) of the faces whose normalised landmarks (count × 478 × 3) are given;
-      bitmap is the picture they belong to (ownership passes here). */
-  async embed(bitmap, landmarks, count, width, height) {
+      bitmap is the picture they belong to (ownership passes here). With pictures, also the aligned
+      face pictures. Returns { data, pictures }. */
+  async embed(bitmap, landmarks, count, width, height, pictures = false) {
     this.busy = true;
     try {
       if (this.worker) {
-        const r = await this._call({ type: 'embed', bitmap, landmarks, count, width, height }, [bitmap, landmarks.buffer]);
-        return r.data;
+        const r = await this._call({ type: 'embed', bitmap, landmarks, count, width, height, pictures }, [bitmap, landmarks.buffer]);
+        return { data: r.data, pictures: r.pictures };
       }
-      const out = await this.local.embed(bitmap, landmarks, [...Array(count).keys()], width, height);
+      const out = await this.local.embed(bitmap, landmarks, [...Array(count).keys()], width, height, pictures);
       bitmap.close?.();
       return out;
     } finally { this.busy = false; }

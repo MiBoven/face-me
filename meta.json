@@ -4,6 +4,6 @@
   "tagline": "and I might agree",
   "description": "Gesichtserkennung im Browser: findet Gesichter in Fotos und im Live-Kamerabild (auch mehrere), verfolgt 478 Punkte pro Gesicht in 3D, liest Mimik (Lächeln, Zwinkern, Staunen …) und Kopfgesten (Nicken, Kopfschütteln, Neigen) und setzt 3D-Masken auf (Gesichts-Masken, die die Mimik mitmachen, und Objekte wie Brille, Krone, Hut; eigene Masken lassen sich hinzufügen) und erkennt auf Wunsch eingelernte Personen wieder (SFace, nur auf dem Gerät). Läuft auf der GPU in einem eigenen Thread, nichts wird hochgeladen.",
   "icon": "/icons/logo.svg",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "tags": ["gesicht", "kamera", "3d", "masken", "wiedererkennung"]
 }

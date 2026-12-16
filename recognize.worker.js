@@ -12,9 +12,9 @@ self.onmessage = async (e) => {
       self.postMessage({ type: 'ready', id: m.id });
     } else if (m.type === 'embed') {
       const t0 = performance.now();
-      const out = await rec.embed(m.bitmap, m.landmarks, [...Array(m.count).keys()], m.width, m.height);
+      const r = await rec.embed(m.bitmap, m.landmarks, [...Array(m.count).keys()], m.width, m.height, m.pictures);
       m.bitmap.close?.();
-      self.postMessage({ type: 'result', id: m.id, data: out, ms: performance.now() - t0 }, [out.buffer]);
+      self.postMessage({ type: 'result', id: m.id, data: r.data, pictures: r.pictures, ms: performance.now() - t0 }, [r.data.buffer]);
     }
   } catch (err) {
     m.bitmap?.close?.();

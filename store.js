@@ -12,20 +12,28 @@ function db() {
       if (!d.objectStoreNames.contains('masks')) d.createObjectStore('masks', { keyPath: 'id' });
       if (!d.objectStoreNames.contains('people')) d.createObjectStore('people', { keyPath: 'id' });
     };
-    r.onsuccess = () => resolve(r.result);
+    r.onsuccess = () => {
+      const d = r.result;
+      // A newer version of the app (another tab) wants to upgrade the database: let it.
+      d.onversionchange = () => { d.close(); opening = null; };
+      resolve(d);
+    };
+    // Another tab still has an older version open: say so instead of waiting silently.
+    r.onblocked = () => console.warn('[Face me] The database is still open in another tab of an older version — close it.');
     r.onerror = () => { opening = null; reject(r.error); };
   });
   return opening;
 }
 
-export async function all(store) {
+/** All records of a store. strict: errors are thrown (otherwise an empty list is returned). */
+export async function all(store, strict = false) {
   try {
     const d = await db();
     return await new Promise((res, rej) => {
       const q = d.transaction(store).objectStore(store).getAll();
       q.onsuccess = () => res(q.result || []); q.onerror = () => rej(q.error);
     });
-  } catch (e) { return []; }
+  } catch (e) { if (strict) throw e; return []; }
 }
 
 export async function put(store, rec) {

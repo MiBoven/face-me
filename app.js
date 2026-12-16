@@ -7,7 +7,7 @@ import { loadCatalog, importMaskFiles, removeOwnMask } from './maskcatalog.js';
 import * as People from './people.js';
 import { Recognizer } from './recognizer.js';
 
-export const VERSION = '0.3.1';
+export const VERSION = '0.3.2';
 
 /**
  * Hooks drawn on top of every frame, after the picture and before the overlay — the place
@@ -635,17 +635,19 @@ let recogStarting = null;
 let recognizer = null;     // SFace in its own worker, made when recognition is switched on
 
 /** Fingerprints for the given faces of a frame (bitmap = that frame), computed in the recognition
-    thread; the names follow when they arrive. */
+    thread; the names follow when they arrive. The aligned face pictures come along for photos and
+    while a face is being learned (they are kept with the views that are learned). */
 async function embedFaces(bitmap, faces, live) {
   if (!faces.length || !recognizer?.ready || recognizer.busy) { bitmap.close(); return; }
   const lm = new Float32Array(faces.length * N * 3);
   faces.forEach((f, k) => lm.set(f.raw, k * N * 3));
   const tracks = faces.map((f) => f.track);
   const W = bitmap.width, H = bitmap.height;
+  const pictures = !live || tracks.some((t) => t.learning);
   try {
-    const e = await recognizer.embed(bitmap, lm, faces.length, W, H);
+    const { data: e, pictures: pics } = await recognizer.embed(bitmap, lm, faces.length, W, H, pictures);
     const now = performance.now();
-    tracks.forEach((t, k) => recognise(t, e.slice(k * 128, k * 128 + 128), live, now));
+    tracks.forEach((t, k) => recognise(t, e.slice(k * 128, k * 128 + 128), live, now, pics?.[k] || null));
     if (!live) reidentify(); else renderPanel(false);
   } catch (err) { console.warn('[Face me] recognition failed:', err); }
 }
@@ -657,11 +659,13 @@ async function embedPhoto() {
 let teachFor = null;   // track being named in the teach dialog
 
 /** Compares a fresh fingerprint with the known people and updates the track's name. */
-function recognise(t, e, live, now) {
+function recognise(t, e, live, now, picture = null) {
   t.embedding = e;
+  t.picture = picture;
   // Learning: collect views of this face (camera) until enough or the time is up.
   if (t.learning) {
     t.learning.samples.push(e);
+    t.learning.pictures.push(picture);
     if (t.learning.samples.length >= 8 || now > t.learning.until) finishLearning(t);
   }
   const list = People.scores(e);
@@ -684,7 +688,7 @@ function reidentify() {
   for (const f of current.faces) {
     const t = f.track;
     t.idScores = null;
-    if (t.embedding) recognise(t, t.embedding, false, performance.now());
+    if (t.embedding) recognise(t, t.embedding, false, performance.now(), t.picture);
     else t.who = null;
     f.who = settings.recog ? t.who : null;
     f.chips = [...(f.who ? [{ emoji: '👤', label: f.who.name }] : []), ...f.chips.filter((c) => c.emoji !== '👤')];
@@ -776,13 +780,15 @@ async function teachNow() {
   closeModal($('teachModal'));
   if (!t) return;
   if (mode === 'live') {
-    t.learning = { name, samples: t.embedding ? [t.embedding] : [], until: performance.now() + 3200 };
+    t.learning = { name, samples: [], pictures: [], until: performance.now() + 3200 };
+    // Save what was collected even if the face leaves the picture or the camera is closed.
+    setTimeout(() => { if (t.learning) finishLearning(t); }, 3700);
     renderPanel(true);
     return;
   }
   if (!t.embedding) { toast('No fingerprint for this face yet — try again in a moment.'); return; }
   try {
-    const { added } = await People.teach(name, [t.embedding]);
+    const { added } = await People.teach(name, [t.embedding], [t.picture]);
     toast(added ? `${name} learned from this photo` : `${name} already knows this view`);
     reidentify();
   } catch (e) { toast(e.message || String(e), 5000); }
@@ -791,10 +797,15 @@ $('teachOk').onclick = teachNow;
 $('teachName').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); teachNow(); } };
 
 async function finishLearning(t) {
-  const { name, samples } = t.learning;
+  const { name, samples, pictures } = t.learning;
   t.learning = null;
+  if (!samples.length) {
+    toast(`No view of the face was caught — ${name} was not saved. Look into the camera and try again.`, 5000);
+    renderPanel(true);
+    return;
+  }
   try {
-    const { added, person } = await People.teach(name, samples);
+    const { added, person } = await People.teach(name, samples, pictures);
     toast(`${person.name}: ${added} new view${added === 1 ? '' : 's'} learned (${person.samples.length} in all)`);
     reidentify();
   } catch (e) { toast(e.message || String(e), 5000); }
@@ -802,18 +813,45 @@ async function finishLearning(t) {
 
 // People dialog
 async function renderPeople() {
-  await People.loadPeople();
+  try { await People.loadPeople(); } catch (e) {
+    console.error(e);
+    toast(`The saved people could not be read: ${e.message || e}`, 6000);
+  }
   const list = People.listPeople();
   $('peopleEmpty').hidden = list.length > 0;
   $('peopleClear').hidden = list.length === 0;
   $('peopleExport').disabled = list.length === 0;
-  $('peopleList').innerHTML = list.map((p) => `<div class="person" data-id="${p.id}">
-      <span class="person-name">👤 ${esc(p.name)}</span>
+  $('peopleExportOpts').hidden = list.length === 0;
+  updateExportSize();
+  $('peopleList').innerHTML = list.map((p) => {
+    const pic = People.avatar(p);
+    return `<div class="person" data-id="${p.id}">
+      ${pic ? `<span class="person-pic" style="background-image:url('${pic}')"></span>` : '<span class="person-pic none">👤</span>'}
+      <span class="person-name">${esc(p.name)}</span>
       <span class="person-meta">${p.samples.length} view${p.samples.length === 1 ? '' : 's'}</span>
       <button class="icon small" data-act="rename" title="Rename" aria-label="Rename ${esc(p.name)}"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg></button>
       <button class="icon small" data-act="forget" title="Delete" aria-label="Delete ${esc(p.name)}"><svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/></svg></button>
-    </div>`).join('');
+    </div>`;
+  }).join('');
 }
+
+const sizeText = (b) => b < 1024 ? `${b} bytes` : b < 1048576 ? `${Math.max(1, Math.round(b / 1024))} KB` : `${(b / 1048576).toFixed(1)} MB`;
+
+/** Shows how big the export will be, with or without the face pictures. */
+function updateExportSize() {
+  if (!People.listPeople().length) return;
+  const z = People.exportSizes();
+  const on = $('peopleExportPics').checked;
+  $('peopleExportPicsInfo').textContent = !z.withPic
+    ? 'No face pictures yet — they are kept for views learned from now on.'
+    : z.withPic === z.views
+      ? `${z.views === 1 ? 'A picture for the one view' : `A picture for each of the ${z.views} views`} (224 × 224 px).`
+      : `Pictures for ${z.withPic} of ${z.views} views (224 × 224 px) — views learned before this version have none.`;
+  $('peopleExportSize').textContent = on
+    ? `Export: about ${sizeText(z.pictures)} with pictures (${sizeText(z.plain)} without).`
+    : `Export: about ${sizeText(z.plain)} (${sizeText(z.pictures)} with pictures).`;
+}
+$('peopleExportPics').onchange = updateExportSize;
 $('peopleItem').onclick = async () => { syncRecogUI(); await renderPeople(); openModal('peopleModal'); };
 $('peopleList').addEventListener('click', async (e) => {
   const b = e.target.closest('[data-act]');
@@ -830,16 +868,18 @@ $('peopleList').addEventListener('click', async (e) => {
   reidentify();
 });
 $('peopleExport').onclick = () => {
-  const data = People.exportData();
-  const views = data.people.reduce((n, p) => n + p.fingerprints.length, 0);
-  const blob = new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' });
+  const pictures = $('peopleExportPics').checked;
+  const text = People.exportText({ pictures });
+  const people = People.listPeople().length;
+  const { views, withPic } = People.exportSizes();
+  const blob = new Blob([text], { type: 'application/json' });
   const d = new Date(), z = (n) => String(n).padStart(2, '0');
   const name = `face-me-people-${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}.json`;
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob); a.download = name;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-  toast(`Saved ${name}: ${data.people.length} ${data.people.length === 1 ? 'person' : 'people'}, ${views} views`);
+  toast(`Saved ${name}: ${people} ${people === 1 ? 'person' : 'people'}, ${views} views${pictures ? `, ${withPic} pictures` : ''}, ${sizeText(blob.size)}`);
 };
 $('peopleImport').onclick = () => $('peopleFile').click();
 $('peopleFile').onchange = async (e) => {

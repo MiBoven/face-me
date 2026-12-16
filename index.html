@@ -207,7 +207,7 @@
     <div class="consent-list">
       <div class="info-row"><span class="info-ico">⬇</span><span><strong>Extra download, from this site only:</strong> the recognition model SFace (OpenCV, about 10 MB) and its runtime ONNX Runtime (Microsoft, about 15 MB) are loaded once from <span id="recogHost"></span>. No other server is contacted.</span></div>
       <div class="info-row"><span class="info-ico">🔒</span><span><strong>Nothing leaves your device:</strong> no picture, fingerprint or name is sent anywhere. Everything is computed in this browser.</span></div>
-      <div class="info-row"><span class="info-ico">💾</span><span><strong>Kept in this browser:</strong> names and fingerprints stay here until you delete them (menu → People).</span></div>
+      <div class="info-row"><span class="info-ico">💾</span><span><strong>Kept in this browser:</strong> names, fingerprints and a small picture of each learned face stay here until you delete them (menu → People).</span></div>
       <div class="info-row"><span class="info-ico">⚠</span><span><strong>Biometric data:</strong> face fingerprints identify people. Only teach the app people who agree to it.</span></div>
     </div>
     <div class="btn-row"><button class="btn-secondary" data-close>Not now</button><button class="btn-primary" id="recogConsentOk">Turn on recognition</button></div>
@@ -233,11 +233,15 @@
     <label class="switch row"><input type="checkbox" id="peopleRecog"><span class="sw-label">Recognise known people<small>Runs on this device only; nothing is sent anywhere.</small></span></label>
     <div id="peopleList" class="people-list"></div>
     <p class="hint" id="peopleEmpty">Nobody yet. Turn on recognition, then tap <em>Who is this?</em> on a face card — in the camera the app takes a few views while you turn your head a little; with photos, each photo adds one view.</p>
+    <div id="peopleExportOpts">
+      <label class="switch row"><input type="checkbox" id="peopleExportPics"><span class="sw-label">Include face pictures<small id="peopleExportPicsInfo"></small></span></label>
+      <p class="hint export-size" id="peopleExportSize"></p>
+    </div>
     <div class="btn-row">
       <button class="btn-secondary" id="peopleExport"><svg viewBox="0 0 24 24"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 20h14"/></svg>Export</button>
       <button class="btn-secondary" id="peopleImport"><svg viewBox="0 0 24 24"><path d="M12 15V4M7.5 8.5L12 4l4.5 4.5M5 20h14"/></svg>Import</button>
     </div>
-    <p class="hint">The export is a JSON file with the names and fingerprints (128 numbers per view) and a description of how they were made. They can be compared only with fingerprints of the same model (SFace, e.g. OpenCV's FaceRecognizerSF), not with other face recognition tools. The file contains biometric data — keep it safe.</p>
+    <p class="hint">The export is a JSON file with the names and fingerprints (128 numbers per view) and a description of how they were made. The fingerprints can be compared only with those of the same model (SFace, e.g. OpenCV's FaceRecognizerSF). With the face pictures, other face recognition tools can learn the people from the pictures themselves — but the file then holds real photos of faces. Either way it contains biometric data — keep it safe.</p>
     <input type="file" id="peopleFile" accept=".json,application/json" hidden>
     <div class="btn-row"><button class="btn-secondary danger-text" id="peopleClear">Delete everybody</button><button class="btn-primary" data-close>Done</button></div>
   </div>
@@ -266,7 +270,8 @@
     <details><summary>Recognising people</summary>
       <p>Switch on <em>Recognise</em> on the Faces card (or in menu → People). Tap <strong>Who is this?</strong> on a face card and enter a name: in the camera the app collects a few views over three seconds — turn your head a little; for photos each photo adds one view. From then on the name appears on that face, in photos and live. Several views (light, angles, glasses) make it surer. Faces below the similarity threshold stay <em>unknown</em>.</p>
       <p>Everything happens on this device: the recognition model is loaded from this site, nothing is sent anywhere, names and fingerprints stay in this browser (menu → People to rename or delete them). Only teach the app people who agree to it.</p>
-      <p><strong>Export / Import</strong> (menu → People) saves the names and fingerprints as a JSON file, e.g. for another device. The fingerprints can only be compared with the same model (SFace, e.g. OpenCV's FaceRecognizerSF) — other face recognition tools need the people taught again.</p>
+      <p><strong>Export / Import</strong> (menu → People) saves the names and fingerprints as a JSON file, e.g. for another device. The fingerprints can only be compared with the same model (SFace, e.g. OpenCV's FaceRecognizerSF). Tick <em>Include face pictures</em> to add the aligned face picture of each view (224 × 224 px, about 15–20 KB each; the dialog shows the size of the file): other tools can then learn the people from these pictures.</p>
+      <p>The people are kept in the storage of this browser, for this site only: another browser, another device, a private window or the app installed on an iPhone's home screen each have their own. Clearing the site data of the browser deletes them too — an export is the backup.</p>
     </details>
     <details><summary>Speed</summary>
       <p>The detection runs on the graphics chip (GPU) in its own thread. On older devices choose 480p or fewer faces at once in the settings. The badge on the picture shows frames per second and the time per detection.</p>
