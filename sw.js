@@ -1,7 +1,7 @@
 /* Face me service worker — offline support.
-   App files: stale-while-revalidate. Face model and MediaPipe (≈18 MB): cache-first in a cache
-   of their own that survives app updates and is only replaced when the engine version changes. */
-const CACHE = 'faceme-v0.1.0';
+   App files and masks: stale-while-revalidate. Face model, MediaPipe and three.js (≈20 MB):
+   cache-first in a cache of their own that survives app updates. */
+const CACHE = 'faceme-v0.2.0';
 const ENGINE_CACHE = 'faceme-engine-mp1.4.0';
 const ASSETS = [
   '/',
@@ -15,6 +15,11 @@ const ASSETS = [
   '/analysis.js',
   '/overlay.js',
   '/view3d.js',
+  '/maskcatalog.js',
+  '/masks.js',
+  '/facemodel.js',
+  '/masks/index.json',
+  '/masks/face-uv-template.png',
   '/manifest.json',
   '/favicon.ico',
   '/icons/logo.svg',
@@ -29,12 +34,38 @@ const ENGINE = [
   '/vendor/mediapipe/wasm/vision_wasm_module_internal.js',
   '/vendor/mediapipe/wasm/vision_wasm_module_internal.wasm',
   '/models/face_landmarker.task',
+  '/vendor/three/three.module.js',
+  '/vendor/three/three.core.js',
+  '/vendor/three/addons/loaders/GLTFLoader.js',
+  '/vendor/three/addons/utils/BufferGeometryUtils.js',
+  '/vendor/three/addons/utils/SkeletonUtils.js',
+  '/vendor/three/addons/environments/RoomEnvironment.js',
 ];
+
+/** The masks of the masks/ folder: every mask.json and the files it names. */
+async function maskFiles() {
+  const urls = [];
+  try {
+    const idx = await (await fetch('/masks/index.json', { cache: 'no-cache' })).json();
+    for (const folder of idx.masks || []) {
+      const base = `/masks/${folder}/`;
+      urls.push(base + 'mask.json');
+      try {
+        const j = await (await fetch(base + 'mask.json', { cache: 'no-cache' })).json();
+        for (const n of [j.texture, j.model, j.thumb]) if (n) urls.push(new URL(n, self.location.origin + base).pathname);
+      } catch (e) { /* a broken mask must not stop the install */ }
+    }
+  } catch (e) { /* no masks */ }
+  return urls;
+}
 const isEngine = (path) => path.startsWith('/vendor/') || path.startsWith('/models/');
 
 self.addEventListener('install', (event) => {
   event.waitUntil(Promise.all([
-    caches.open(CACHE).then((c) => c.addAll(ASSETS)),
+    caches.open(CACHE).then(async (c) => {
+      await c.addAll(ASSETS);
+      for (const url of await maskFiles()) { try { await c.add(url); } catch (e) { /* skip */ } }
+    }),
     // The engine files are only fetched if they are not cached yet.
     caches.open(ENGINE_CACHE).then(async (c) => {
       for (const url of ENGINE) if (!(await c.match(url))) await c.add(url);

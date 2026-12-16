@@ -1,0 +1,7 @@
+{
+  "name": "Clown",
+  "icon": "🤡",
+  "texture": "texture.png",
+  "opacity": 0.95,
+  "shading": 0.3
+}

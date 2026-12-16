@@ -3,8 +3,9 @@ import { Detector } from './detector.js';
 import { Tracker, facePoints, bounds, rotation, headPose, expressions, gestures, topBlend, smoothPoints, N } from './analysis.js';
 import { drawFace } from './overlay.js';
 import { View3D } from './view3d.js';
+import { loadCatalog, importMaskFiles, removeOwnMask } from './maskcatalog.js';
 
-export const VERSION = '0.1.0';
+export const VERSION = '0.2.0';
 
 /**
  * Hooks drawn on top of every frame, after the picture and before the overlay — the place
@@ -18,7 +19,7 @@ export const renderHooks = [];
 const $ = (id) => document.getElementById(id);
 const STORE = 'faceme-settings';
 const DEFAULTS = {
-  faces: 4, delegate: 'auto', res: 720, worker: true, smooth: true, scan: true, mirror: true,
+  faces: 4, delegate: 'auto', res: 720, worker: true, smooth: true, scan: true, mirror: true, sync: true, masks: [],
   layers: { mesh: true, contours: true, irises: true, points: false, axes: true, labels: true },
 };
 const PHOTO_MAX_FACES = 30;
@@ -160,6 +161,7 @@ function showViewer(m) {
   $('startScreen').hidden = true;
   $('viewer').hidden = false;
   if (!history.state?.viewer) history.pushState({ viewer: true }, '');
+  initMasks();
 }
 
 function showStart() {
@@ -231,7 +233,12 @@ function stopStream() {
   stream = null;
   video.srcObject = null;
 }
-function stopCamera() { liveToken++; stopStream(); inflight = false; }
+function stopCamera() { liveToken++; stopStream(); inflight = false; syncFrame?.close(); syncFrame = null; }
+
+/* In step: while masks are on, the picture shown is the very frame that was analysed, so masks
+   never lag behind a moving face (on slow devices the picture then runs at the detection rate). */
+let syncFrame = null;
+function inStep() { return mode === 'live' && settings.sync && !!maskRenderer?.enabled; }
 
 function nextFrame() {
   if (mode !== 'live' || !stream) return;
@@ -244,8 +251,8 @@ function liveFrame() {
   const w = video.videoWidth, h = video.videoHeight;
   if (w && h) {
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
-    drawStage();
-    fpsFrames++;
+    // In step the frames are drawn when their result arrives (see detectLive).
+    if (!inStep() || !syncFrame) { drawStage(); fpsFrames++; }
     const now = performance.now();
     if (now - fpsT0 >= 1000) {
       fps = fpsFrames * 1000 / (now - fpsT0); detFps = detFrames * 1000 / (now - fpsT0);
@@ -263,12 +270,25 @@ async function detectLive(w, h) {
   try {
     // Never more than 1280 px on the long side: the model works on far smaller pictures anyway.
     const s = Math.min(1, 1280 / Math.max(w, h));
-    const bmp = await createImageBitmap(video, s < 1 ? { resizeWidth: Math.round(w * s), resizeHeight: Math.round(h * s) } : undefined);
+    const size = s < 1 ? { resizeWidth: Math.round(w * s), resizeHeight: Math.round(h * s) } : undefined;
+    // In step: keep the full frame for showing it, and analyse a copy of exactly that frame.
+    const full = inStep() ? await createImageBitmap(video) : null;
+    const bmp = await createImageBitmap(full || video, size);
     const ts = performance.now();
     const r = await detector.detect(bmp, { mode: 'video', ts });
-    if (token !== liveToken || mode !== 'live') return;
+    if (token !== liveToken || mode !== 'live') { full?.close(); return; }
     detFrames++;
-    process(r, true, ts);
+    if (full && inStep()) {
+      syncFrame?.close();
+      syncFrame = full;
+      process(r, true, ts);
+      drawStage();
+      fpsFrames++;
+    } else {
+      full?.close();
+      if (syncFrame) { syncFrame.close(); syncFrame = null; }
+      process(r, true, ts);
+    }
   } catch (e) {
     if (token === liveToken && !/restarted/.test(e.message)) console.warn('[Face me] detection failed:', e);
   } finally {
@@ -362,7 +382,9 @@ document.addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth
 document.addEventListener('dragover', (e) => { if (e.dataTransfer?.types?.includes('Files')) e.preventDefault(); });
 document.addEventListener('drop', (e) => {
   dragDepth = 0; document.body.classList.remove('drag');
-  const f = [...(e.dataTransfer?.files || [])].find((x) => x.type.startsWith('image/'));
+  const all = [...(e.dataTransfer?.files || [])];
+  if (all.some((x) => /\.(glb|json)$/i.test(x.name))) { e.preventDefault(); addOwnMasks(all); return; }
+  const f = all.find((x) => x.type.startsWith('image/'));
   if (f) { e.preventDefault(); loadPhoto(f); }
 });
 document.addEventListener('paste', (e) => {
@@ -413,7 +435,7 @@ function drawStage() {
   ctx.save();
   if (mode === 'live') {
     if (mirror) { ctx.translate(W, 0); ctx.scale(-1, 1); }
-    ctx.drawImage(video, 0, 0, W, H);
+    ctx.drawImage(inStep() && syncFrame ? syncFrame : video, 0, 0, W, H);
   } else if (photo) {
     ctx.drawImage(photo, 0, 0, W, H);
   } else {
@@ -518,10 +540,16 @@ canvas.addEventListener('click', (e) => {
 $('frontalToggle').onchange = (e) => view3d.setFrontal(e.target.checked);
 
 /* ---------- Layers ---------- */
+function syncLayerChips() {
+  document.querySelectorAll('#layerChips .chip').forEach((b) => {
+    const on = !!settings.layers[b.dataset.layer];
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-pressed', String(on));
+  });
+}
+syncLayerChips();
 document.querySelectorAll('#layerChips .chip').forEach((b) => {
   const k = b.dataset.layer;
-  b.classList.toggle('active', !!settings.layers[k]);
-  b.setAttribute('aria-pressed', String(!!settings.layers[k]));
   b.onclick = () => {
     settings.layers[k] = !settings.layers[k];
     b.classList.toggle('active', settings.layers[k]);
@@ -570,6 +598,7 @@ function syncSettingsUI() {
   sw('setSmooth', 'smooth');
   sw('setScan', 'scan', () => { if (mode === 'photo') detectPhoto(); });
   sw('setMirror', 'mirror', () => { tracker.reset(); updateMirrorBtn(); });
+  sw('setSync', 'sync');
   $('delegateInfo').textContent = engineText();
 }
 
@@ -584,6 +613,136 @@ async function restartDetection() {
   inflight = false;
   if (mode === 'photo') detectPhoto();
 }
+
+/* ---------- Masks ---------- */
+let catalog = null, catalogLoading = null;
+let maskRenderer = null, maskRendererLoading = null;
+
+function maskHook(c, faces, info) {
+  if (!maskRenderer?.enabled || !faces.length) return;
+  const out = maskRenderer.render(faces, info.width, info.height, info.mirror);
+  c.save();
+  if (info.mirror) { c.translate(info.width, 0); c.scale(-1, 1); }
+  c.drawImage(out, 0, 0, info.width, info.height);
+  c.restore();
+}
+renderHooks.push(maskHook);
+
+async function initMasks() {
+  if (!catalog && !catalogLoading) {
+    catalogLoading = loadCatalog().then((list) => { catalog = list; }).catch((e) => { console.error(e); catalog = []; });
+    await catalogLoading;
+    catalogLoading = null;
+    // Forget masks that don't exist (any more).
+    settings.masks = settings.masks.filter((id) => catalog.some((d) => d.id === id));
+    renderMaskStrip();
+    if (settings.masks.length) applyMasks();
+  }
+}
+
+function renderMaskStrip() {
+  const strip = $('maskStrip');
+  strip.innerHTML = '';
+  const tile = (icon, name, kind, active, onclick, extra) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'mask-tile' + (active ? ' active' : '');
+    b.setAttribute('aria-pressed', String(active));
+    if (kind) { const k = document.createElement('span'); k.className = 'mt-kind'; k.textContent = kind; b.append(k); }
+    let ic;
+    if (icon instanceof URL || /^(blob:|https?:|\/)/.test(icon)) { ic = document.createElement('img'); ic.src = String(icon); ic.alt = ''; }
+    else { ic = document.createElement('span'); ic.textContent = icon; }
+    ic.classList.add('mt-icon');
+    const nm = document.createElement('span'); nm.className = 'mt-name'; nm.textContent = name;
+    b.append(ic, nm);
+    b.title = name;
+    b.onclick = onclick;
+    extra?.(b);
+    strip.append(b);
+    return b;
+  };
+  tile('⊘', 'None', '', settings.masks.length === 0, () => setMasks([]));
+  for (const d of catalog || []) {
+    const on = settings.masks.includes(d.id);
+    tile(d.thumb || d.icon, d.name, d.face ? 'face' : 'head', on, () => toggleMask(d), (b) => {
+      if (!d.own) return;
+      const del = document.createElement('span');
+      del.className = 'mt-del'; del.textContent = '✕'; del.title = `Remove ${d.name}`; del.setAttribute('role', 'button');
+      del.onclick = async (e) => {
+        e.stopPropagation();
+        if (!confirm(`Remove your mask "${d.name}" from this browser?`)) return;
+        await removeOwnMask(d.id);
+        catalog = catalog.filter((x) => x !== d);
+        setMasks(settings.masks.filter((id) => id !== d.id));
+      };
+      b.append(del);
+    });
+  }
+  tile('＋', 'Own', '', false, () => $('maskFileInput').click());
+  const n = settings.masks.length;
+  $('maskSummary').textContent = n ? (catalog || []).filter((d) => settings.masks.includes(d.id)).map((d) => d.name).join(' + ') : '';
+}
+
+function toggleMask(d) {
+  let ids = settings.masks.slice();
+  if (ids.includes(d.id)) ids = ids.filter((x) => x !== d.id);
+  else {
+    // Only one face mask at a time; head objects add up.
+    if (d.face) ids = ids.filter((x) => !catalog.find((c) => c.id === x)?.face);
+    ids.push(d.id);
+  }
+  setMasks(ids);
+}
+
+function setMasks(ids) {
+  const wasOff = settings.masks.length === 0;
+  settings.masks = ids;
+  saveSettings();
+  renderMaskStrip();
+  // The first mask: the feature lines would cover it, so they go (the chips bring them back).
+  if (wasOff && ids.length && ['mesh', 'contours', 'points', 'irises'].some((k) => settings.layers[k])) {
+    for (const k of ['mesh', 'contours', 'points', 'irises', 'axes']) settings.layers[k] = false;
+    saveSettings(); syncLayerChips();
+    toast('Feature lines are hidden while masks are on — the chips bring them back.', 3500);
+  }
+  applyMasks();
+}
+
+async function applyMasks() {
+  const defs = settings.masks.map((id) => catalog?.find((d) => d.id === id)).filter(Boolean);
+  if (!defs.length && !maskRenderer) { if (mode === 'photo') drawStage(); return; }
+  try {
+    if (!maskRenderer) {
+      maskRendererLoading ||= import('./masks.js').then(({ MaskRenderer }) => {
+        maskRenderer = new MaskRenderer();
+        maskRenderer.onchange = () => { if (mode === 'photo') drawStage(); };
+      });
+      $('maskStrip').classList.add('loading');
+      await maskRendererLoading;
+      $('maskStrip').classList.remove('loading');
+    }
+    const errors = await maskRenderer.setMasks(defs);
+    if (errors?.length) toast(`Mask not loaded — ${errors.join('; ')}`, 6000);
+  } catch (e) {
+    console.error(e);
+    toast(`Masks could not start: ${e.message || e}`, 6000);
+  }
+  if (mode === 'photo') drawStage();
+}
+
+async function addOwnMasks(files) {
+  try {
+    const ids = await importMaskFiles(files);
+    catalog = await loadCatalog();
+    const added = catalog.filter((d) => ids.includes(d.id));
+    toast(added.length === 1 ? `Added "${added[0].name}"` : `Added ${added.length} masks`);
+    // Put the first new one on right away.
+    if (added[0]) toggleMask(added[0]); else renderMaskStrip();
+  } catch (e) {
+    toast(e.message || String(e), 6000);
+  }
+}
+$('maskFileInput').onchange = (e) => { const f = [...e.target.files]; e.target.value = ''; if (f.length) addOwnMasks(f); };
 
 /* ---------- Offline ---------- */
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {

@@ -2,7 +2,7 @@
 
 *and I might agree*
 
-A browser app that finds faces in photos and in the live camera, traces their features in 3D and reads expressions and head gestures. Several faces at once, each with its own number and colour. Everything runs on your device and nothing is uploaded. The 3D tracking is the groundwork for 3D masks over the faces, which will come in a later version.
+A browser app that finds faces in photos and in the live camera, traces their features in 3D, reads expressions and head gestures and puts 3D masks on them. Several faces at once, each with its own number and colour. Everything runs on your device and nothing is uploaded.
 
 **Live at:** [face-me.michels.world](https://face-me.michels.world)
 
@@ -33,6 +33,16 @@ A browser app that finds faces in photos and in the live camera, traces their fe
 - The selected face as a wireframe in 3D that can be turned with the mouse or a finger (double-tap resets). Near edges are bright, far edges faint.
 - **Frontal** (on by default) takes the head pose out (the inverse of the head rotation), so only the shape of the face itself is left.
 
+### 3D masks
+- A strip of masks below the picture. Tap one to put it on **every face**, tap it again to take it off; *None* takes all off. The choice is remembered.
+- **Face masks** lie on the 3D face mesh and follow every expression (mouth, eyes, brows): *Tiger, Skull, Cyborg* (half face), *Venetian* (eye mask), *Clown*. Eyes and mouth stay open. One face mask at a time.
+- **Head objects** follow the head pose: *Sunglasses, Crown, Top hat, Bunny ears, Viking* helmet. They can be combined with each other and with a face mask. The head hides what is behind it (hat brims, ears, glasses arms).
+- When the first mask goes on, the feature lines (mesh, contours, irises, points, axes) are switched off; the chips bring them back.
+- **In step** (camera): while masks are on, the picture shown is the frame that was analysed, so masks never lag behind a moving face. Can be switched off in Settings (then the picture runs at full frame rate and the masks follow a moment later).
+- Snapshots include the masks.
+- **Own masks**: *＋ Own* (or dropping the files onto the app) takes a `mask.json` with its files, a picture in the face layout (face mask) or a `.glb` model (head object). They are kept in the browser (IndexedDB) and get a ✕ to remove them.
+- **More masks for the app itself**: a folder in `masks/` with a `mask.json` and its files plus a line in `masks/index.json`. See [masks/README.md](masks/README.md) for the format, the face layout template (`masks/face-uv-template.png`) and the coordinate system for models.
+
 ### Photos: thorough scan
 - The face detector inside the model is made for faces that fill a good part of the picture (selfies, webcams). Group photos are therefore scanned in addition in overlapping tiles (2×2, 3×3 and 4×4, a third overlap; small tiles are scaled up to at least 480 px). Faces cut off by a tile border are left to other tiles, and duplicates are merged by overlap. Up to 30 faces per photo.
 - Can be switched off in **Settings** (then only the whole picture is searched).
@@ -44,13 +54,13 @@ A browser app that finds faces in photos and in the live camera, traces their fe
 
 ### General
 - Dark mode by default, light mode via the menu; Settings, Help and About in the menu; fullscreen toggle in the header.
-- **Settings**: faces at once in the camera (1–8, default 4), processing (Auto / GPU / CPU), camera resolution, own thread (Web Worker) on/off, smoothing, thorough photo scan, mirroring. Saved in the browser.
+- **Settings**: faces at once in the camera (1–8, default 4), processing (Auto / GPU / CPU), camera resolution, own thread (Web Worker) on/off, smoothing, thorough photo scan, mirroring, masks in step. Saved in the browser.
 - Back button (phones) closes an open window, then goes from the viewer back to the start screen.
 - Installable as an app (PWA) and works offline after the first visit.
 
 ## How it works
 
-Face me is vanilla HTML/CSS/JS without a build step. The only third-party code is **MediaPipe Tasks Vision** (Google, Apache License 2.0, version 1.4.0) with its **Face Landmarker** model, both included in the repository (`vendor/mediapipe/`, `models/`) so that no request goes to another site.
+Face me is vanilla HTML/CSS/JS without a build step. Third-party code: **MediaPipe Tasks Vision** (Google, Apache License 2.0, version 1.4.0) with its **Face Landmarker** model, and **three.js** (MIT License, r187) with its glTF loader for the masks. All of it is included in the repository (`vendor/`, `models/`), so no request goes to another site.
 
 - **`engine.js`**: wraps the FaceLandmarker. It imports the WebAssembly loader (the ES-module variant `vision_wasm_module_internal.js`) itself and hands it to MediaPipe, so the same file works in a module worker and on the main thread. Uses the **GPU** (WebGL2; in the worker on an `OffscreenCanvas`) and falls back to the **CPU** (WebAssembly with SIMD, XNNPACK). There is one landmarker per running mode (video for the camera, image for photos), each made on first use, so switching never rebuilds a graph. Results are packed into flat `Float32Array`s (landmarks, blendshapes, 4×4 matrices) that are transferred without copying.
 - **`detector.worker.js` / `detector.js`**: the detection runs in a **Web Worker** (its own thread), so the page stays smooth. Camera frames are sent as transferred `ImageBitmap`s (at most 1280 px). **Latest frame only**: while the worker is busy, new frames are not queued, only drawn. If the worker can't start, `detector.js` runs the engine on the main thread instead (with the same interface).
@@ -59,7 +69,15 @@ Face me is vanilla HTML/CSS/JS without a build step. The only third-party code i
 - **`overlay.js`**: draws mesh, contours, irises, points, axes and labels onto the canvas (the connection lists come from MediaPipe).
 - **`view3d.js`**: the 3D view: own small orthographic projection on a 2D canvas, edges grouped in depth bands.
 - **`app.js`**: the UI: start screen, camera (`getUserMedia`, `requestVideoFrameCallback`) and photos, render loop, face cards, settings and snapshot. The video is drawn at full frame rate; the overlay uses the newest result.
-- **Masks later**: `app.js` exports `renderHooks`. Functions in it are called after the picture and before the overlay with `(ctx, faces, info)`. Each face carries its pixel landmarks (x, y, z), the normalised landmarks, the 3×3 rotation, the MediaPipe 4×4 transformation matrix (column-major, translation in cm), pose and blendshapes. That is everything a 3D mask renderer (e.g. on the canonical face model) needs.
+- **`masks.js`**: the mask renderer (three.js, loaded only once a mask is switched on). It draws into an own WebGL canvas in **picture space** (orthographic camera, 1 unit = 1 pixel), which is then put onto the stage through `renderHooks` (after the picture, before the overlay; mirrored like the picture). Per face:
+  - the **face mesh** from the 478 landmarks (x, y in pixels, z in the same scale), with the triangles and texture coordinates of the canonical face model; the face mask texture goes on it (Lambert, lit part = `shading`, the rest unlit);
+  - the **head transform**, fitted to exactly these points: rotation by Horn's quaternion method (largest eigenvector of a 4×4 matrix, Jacobi), scale and position by least squares — so objects sit on the visible face, also for faces found in photo tiles;
+  - an **invisible head** (the face mesh and a skull ellipsoid, depth only) that hides the parts of objects behind the head;
+  - the **objects** (glTF scenes, cloned per face) in the head transform. Lighting: room environment (PMREM) plus a light from the upper front.
+- **`maskcatalog.js`**: reads `masks/index.json` and the `mask.json` files, keeps own masks in IndexedDB (with their files as blobs) and imports dropped or chosen files.
+- **`facemodel.js`**: the canonical face model (468 points in cm, texture coordinates, 898 triangles), generated from MediaPipe's `canonical_face_model.obj`.
+- **In step**: while masks are on, `app.js` keeps the full camera frame it sends to the detector (`ImageBitmap`) and shows that frame when its result arrives.
+- `renderHooks` (exported by `app.js`) stays open for further add-ons: each hook gets `(ctx, faces, info)`; every face carries its pixel landmarks (x, y, z), the normalised landmarks, the 3×3 rotation, the MediaPipe 4×4 transformation matrix (column-major, translation in cm), pose and blendshapes.
 
 ## Files
 
@@ -73,12 +91,17 @@ Face me is vanilla HTML/CSS/JS without a build step. The only third-party code i
 - `analysis.js`: tracking, head pose, expressions, head gestures
 - `overlay.js`: drawing the face features
 - `view3d.js`: 3D wireframe view
+- `masks.js`: 3D mask renderer (three.js)
+- `maskcatalog.js`: mask catalogue, own masks (IndexedDB), import
+- `facemodel.js`: canonical face model (points, texture coordinates, triangles)
+- `masks/`: the bundled masks (one folder each with `mask.json`, texture and/or `.glb`), `index.json`, `face-uv-template.png` and `README.md` (how to add masks)
 - `vendor/mediapipe/`: MediaPipe Tasks Vision 1.4.0 (`vision_bundle.mjs`, `wasm/`, `LICENSE`)
+- `vendor/three/`: three.js r187 (`three.module.js`, `three.core.js`, addons: GLTFLoader with its utils, RoomEnvironment; imports rewritten to relative paths, as the CSP allows no import map), `LICENSE`
 - `models/face_landmarker.task`: Face Landmarker model (float16)
-- `sw.js`: service worker (app files stale-while-revalidate; engine and model cache-first in a cache of their own)
+- `sw.js`: service worker (app files and masks stale-while-revalidate, all masks of `masks/index.json` cached at install; engine, model and three.js cache-first in a cache of their own)
 - `manifest.json`: PWA manifest
 - `meta.json`, `_headers`: entry for the Michels Apps hub (CORS for `apps.michels.world`)
-- `netlify.toml`: security headers (CSP allows only this site, plus `'wasm-unsafe-eval'` for WebAssembly)
+- `netlify.toml`: security headers (CSP allows only this site, plus `'wasm-unsafe-eval'` for WebAssembly and `blob:` for reading own mask files)
 - `favicon.ico`: at the repo root for crawlers
 - `icons/`: `logo.svg`, `og-image.png` (link preview, 1200×630), `favicon-16x16.png`, `favicon-32x32.png`, `apple-touch-icon.png`, `android-chrome-192x192.png`, `android-chrome-512x512.png`
 - `CHANGELOG.md`: version history
@@ -89,8 +112,9 @@ Current **Chrome / Edge** (best: GPU in the worker), **Safari 17+** and **Firefo
 
 ## Privacy
 
-Photos and camera frames are processed only on your device and never leave it. No tracking, no cookies, no third-party requests. `localStorage` is used only for the theme and the settings.
+Photos and camera frames are processed only on your device and never leave it. No tracking, no cookies, no third-party requests. `localStorage` is used only for the theme and the settings; own masks are kept in the browser's IndexedDB until you remove them.
 
 ## License notes
 
-MediaPipe Tasks Vision and the Face Landmarker model: © Google LLC, Apache License 2.0 (see `vendor/mediapipe/LICENSE`).
+MediaPipe Tasks Vision, the Face Landmarker model and the canonical face model (`facemodel.js`): © Google LLC, Apache License 2.0 (see `vendor/mediapipe/LICENSE`).
+three.js: © three.js authors, MIT License (see `vendor/three/LICENSE`).

@@ -74,6 +74,7 @@
     <div class="info-row"><span class="info-ico">◉</span><span><strong>Features</strong> — 478 points per face in 3D: eyes, irises, brows, lips, the face outline and the whole mesh.</span></div>
     <div class="info-row"><span class="info-ico">☺</span><span><strong>Expressions</strong> — smile, laugh, wink, surprise, frown, kiss and more, read from 52 face muscle values.</span></div>
     <div class="info-row"><span class="info-ico">↻</span><span><strong>Head gestures</strong> — nod, shake, tilt, turn, look up or down.</span></div>
+    <div class="info-row"><span class="info-ico">🎭</span><span><strong>3D masks</strong> — face masks that follow every expression and objects on the head (glasses, crown, hat …). Add your own.</span></div>
     <div class="info-row"><span class="info-ico">⁂</span><span><strong>Several faces</strong> at once, each with its own number and colour.</span></div>
     <div class="info-row"><span class="info-ico">⚡</span><span>Runs on your graphics chip in its own thread; works offline once loaded.</span></div>
   </section>
@@ -120,6 +121,16 @@
           </button>
         </div>
       </div>
+
+      <section class="masks-bar" aria-label="Masks">
+        <div class="masks-head">
+          <h2>Masks</h2>
+          <span class="ct-summary" id="maskSummary"></span>
+        </div>
+        <div class="mask-strip" id="maskStrip" role="group" aria-label="Choose masks"></div>
+        <p class="hint" id="maskHint">One face mask at a time; head objects can be combined. <em>＋ Own</em> adds mask files (a mask.json with its files, a picture in the face layout, or a .glb model) — they stay in this browser.</p>
+      </section>
+      <input type="file" id="maskFileInput" accept=".json,.glb,image/*" multiple hidden>
     </div>
 
     <aside class="side-col">
@@ -176,6 +187,7 @@
     <label class="switch row"><input type="checkbox" id="setSmooth"><span class="sw-label">Smooth the points<small>Calmer lines when you hold still (camera).</small></span></label>
     <label class="switch row"><input type="checkbox" id="setScan"><span class="sw-label">Thorough photo scan<small>Also searches photos in tiles — finds small faces in group photos.</small></span></label>
     <label class="switch row"><input type="checkbox" id="setMirror"><span class="sw-label">Mirror the front camera<small>Like a mirror: your right side is on the right.</small></span></label>
+    <label class="switch row"><input type="checkbox" id="setSync"><span class="sw-label">Masks in step with the picture<small>While masks are on, the camera picture waits for the detection, so masks never lag behind. On slow devices the picture then gets fewer frames per second.</small></span></label>
 
     <div class="btn-row"><button class="btn-primary" data-close>Done</button></div>
   </div>
@@ -196,6 +208,10 @@
     </details>
     <details><summary>Head gestures</summary>
       <p><strong>Nod</strong> (yes) and <strong>shake</strong> (no) need a little rhythm: move your head up and down — or left and right — twice. <strong>Tilt</strong>, <strong>turn</strong> and <strong>look up/down</strong> are shown as long as you hold the pose; they also work in photos. Directions are as seen on the screen.</p>
+    </details>
+    <details><summary>Masks</summary>
+      <p>Tap a mask below the picture to put it on every face; tap it again to take it off, <em>None</em> takes all off. <strong>Face masks</strong> (tiger, skull …) lie on the 3D face and follow every expression — only one at a time. <strong>Head objects</strong> (glasses, crown, hat …) follow the head and can be combined; parts behind the head are hidden by it. Snapshots include the masks.</p>
+      <p><strong>Own masks:</strong> <em>＋ Own</em> takes a picture painted in the face layout (see <a href="masks/face-uv-template.png" target="_blank" rel="noopener">template</a>), a .glb model in the face space (centimetres, x to the right, y up, z out of the face) or a mask.json together with its files. They are kept in this browser; ✕ removes them. How to add masks to the app itself is described in masks/README.md.</p>
     </details>
     <details><summary>Speed</summary>
       <p>The detection runs on the graphics chip (GPU) in its own thread. On older devices choose 480p or fewer faces at once in the settings. The badge on the picture shows frames per second and the time per detection.</p>

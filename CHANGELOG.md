@@ -1,5 +1,16 @@
 # Changelog
 
+### 0.2.0 — 2026-12-16 — 3D masks
+- Masks strip below the picture: tap to put a mask on every face, tap again to take it off, None for all off; the choice is remembered
+- Face masks on the 3D face mesh that follow every expression: Tiger, Skull, Cyborg, Venetian, Clown (eyes and mouth stay open)
+- Head objects that follow the head pose, combinable: Sunglasses, Crown, Top hat, Bunny ears, Viking helmet; the head hides what is behind it
+- Masks are files in `masks/` (one folder each with `mask.json`, texture and/or `.glb`, listed in `masks/index.json`); `masks/README.md` describes the format, `masks/face-uv-template.png` the face layout
+- Own masks: ＋ Own or drop a mask.json with its files, a picture (face mask) or a .glb (head object); kept in the browser, ✕ removes them
+- Masks in step with the camera picture (Settings): the analysed frame is shown, so masks never lag behind
+- Head transform fitted to the drawn face points (Horn's method), so objects also sit right on faces found in photo tiles
+- Snapshots include the masks; masks work offline (cached at install)
+- three.js r187 included (`vendor/three/`), loaded only when a mask is on
+
 ### 0.1.0 — 2026-12-16 — Face me
 - Finds faces in photos (choose, drag and drop, paste) and in the live camera, several at once, each with its own number and colour
 - 478 points per face in 3D; layers Mesh, Contours, Irises, Points, Axes and Labels
