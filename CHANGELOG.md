@@ -1,5 +1,8 @@
 # Changelog
 
+### 0.2.2 — 2026-12-16 — Clean updates
+- When a new version takes over while the app is open, the start screen reloads at once and the viewer offers *Reload* — before, old and new files could mix until the next start (e.g. new mask models with the old mask renderer)
+
 ### 0.2.1 — 2026-12-16 — Masks sit right
 - Face masks had holes (forehead, eyes, cheeks): the invisible skull reached in front of the face. It now stays behind the face surface, and face masks are drawn in a pass of their own, so the head can never hide them (also no more flicker on phone graphics chips)
 - Crown, top hat, bunny ears and Viking helmet sat too high: lowered onto the head and tilted back less

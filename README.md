@@ -56,7 +56,7 @@ A browser app that finds faces in photos and in the live camera, traces their fe
 - Dark mode by default, light mode via the menu; Settings, Help and About in the menu; fullscreen toggle in the header.
 - **Settings**: faces at once in the camera (1–8, default 4), processing (Auto / GPU / CPU), camera resolution, own thread (Web Worker) on/off, smoothing, thorough photo scan, mirroring, masks in step. Saved in the browser.
 - Back button (phones) closes an open window, then goes from the viewer back to the start screen.
-- Installable as an app (PWA) and works offline after the first visit.
+- Installable as an app (PWA) and works offline after the first visit. When a new version arrives while the app is open, the start screen reloads at once and the viewer offers *Reload*.
 
 ## How it works
 

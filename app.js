@@ -5,7 +5,7 @@ import { drawFace } from './overlay.js';
 import { View3D } from './view3d.js';
 import { loadCatalog, importMaskFiles, removeOwnMask } from './maskcatalog.js';
 
-export const VERSION = '0.2.1';
+export const VERSION = '0.2.2';
 
 /**
  * Hooks drawn on top of every frame, after the picture and before the overlay — the place
@@ -747,6 +747,16 @@ $('maskFileInput').onchange = (e) => { const f = [...e.target.files]; e.target.v
 /* ---------- Offline ---------- */
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
   window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+  // A new version took over while this page runs: the page still holds old code, while files
+  // loaded from now on are new. Reload at once on the start screen, otherwise offer it.
+  const hadController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController) return;            // first install, nothing old here
+    if (!mode) { location.reload(); return; }
+    $('updateBar').hidden = false;
+  });
+  $('updateReload').onclick = () => location.reload();
+  $('updateLater').onclick = () => { $('updateBar').hidden = true; };
 }
 
 // For debugging and for later add-ons (masks): window.faceMe
