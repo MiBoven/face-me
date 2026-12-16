@@ -7,7 +7,7 @@ import { loadCatalog, importMaskFiles, removeOwnMask } from './maskcatalog.js';
 import * as People from './people.js';
 import { Recognizer } from './recognizer.js';
 
-export const VERSION = '0.3.0';
+export const VERSION = '0.3.1';
 
 /**
  * Hooks drawn on top of every frame, after the picture and before the overlay — the place
@@ -806,6 +806,7 @@ async function renderPeople() {
   const list = People.listPeople();
   $('peopleEmpty').hidden = list.length > 0;
   $('peopleClear').hidden = list.length === 0;
+  $('peopleExport').disabled = list.length === 0;
   $('peopleList').innerHTML = list.map((p) => `<div class="person" data-id="${p.id}">
       <span class="person-name">👤 ${esc(p.name)}</span>
       <span class="person-meta">${p.samples.length} view${p.samples.length === 1 ? '' : 's'}</span>
@@ -828,6 +829,29 @@ $('peopleList').addEventListener('click', async (e) => {
   await renderPeople();
   reidentify();
 });
+$('peopleExport').onclick = () => {
+  const data = People.exportData();
+  const views = data.people.reduce((n, p) => n + p.fingerprints.length, 0);
+  const blob = new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' });
+  const d = new Date(), z = (n) => String(n).padStart(2, '0');
+  const name = `face-me-people-${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}.json`;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  toast(`Saved ${name}: ${data.people.length} ${data.people.length === 1 ? 'person' : 'people'}, ${views} views`);
+};
+$('peopleImport').onclick = () => $('peopleFile').click();
+$('peopleFile').onchange = async (e) => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (!f) return;
+  try {
+    const r = await People.importData(JSON.parse(await f.text()));
+    toast(`Imported ${r.people} ${r.people === 1 ? 'person' : 'people'} (${r.views} new views)`);
+    await renderPeople();
+    reidentify();
+  } catch (err) { toast(err instanceof SyntaxError ? 'This file is not valid JSON.' : (err.message || String(err)), 6000); }
+};
 $('peopleClear').onclick = async () => {
   if (!confirm('Delete everybody and all fingerprints from this browser?')) return;
   await People.forgetAll();

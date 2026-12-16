@@ -1,5 +1,10 @@
 # Changelog
 
+### 0.3.1 — 2026-12-16 — Export people
+- People → Export: a JSON file with names, fingerprints and a full description of model, alignment, normalisation, metric and threshold
+- People → Import: adds the people of such a file (merged by name); files of another model are refused
+- The fingerprints work with OpenCV's FaceRecognizerSF (checked with OpenCV 5.1: 0.94–0.96 for the same photo) — not with other recognition models; README has a Python example
+
 ### 0.3.0 — 2026-12-16 — Recognising people
 - Optional face recognition with SFace (OpenCV Zoo, Apache 2.0) on ONNX Runtime Web (MIT), both included — loaded from this site only when switched on, nothing is sent anywhere (checked request by request)
 - Notice and consent before it is used the first time: extra download, everything stays on the device, biometric data, only people who agree

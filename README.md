@@ -48,6 +48,26 @@ A browser app that finds faces in photos and in the live camera, traces their fe
 - **Who is this?** on a face card: enter a name (or pick an existing one). In the camera the app collects up to 8 views over three seconds (turn your head a little); for photos each photo adds one view. More views in other light, angles, with and without glasses make it surer.
 - From then on the name appears on the face (label and card, with the similarity) — in photos and live, for several people at once. Faces below the threshold stay *Unknown*; *Not right? / add view* teaches the face again.
 - **People** (menu): rename, delete a person, delete everybody; the switch turns recognition on or off.
+- **Export / Import** (People): a JSON file `face-me-people-YYYYMMDD.json` with the names, their fingerprints (128 numbers per view) and a description of the model, alignment, normalisation, metric and threshold. *Import* adds the people of such a file (same names are merged), e.g. on another device; files of another model are refused.
+
+#### Using the exported fingerprints elsewhere
+Fingerprints only mean something to the model that made them. They can be compared with fingerprints of **SFace with the same alignment** — such as OpenCV's `FaceRecognizerSF` — but **not** with other face recognition tools (dlib / `face_recognition`, InsightFace / ArcFace, Google or Apple Photos …): there the people have to be taught again. Checked with OpenCV 5.1 (its own detector YuNet and the full SFace model): the same photo gives 0.94–0.96 similarity between Face me and OpenCV, different people stay low (≈0.2), another photo of the same person high (≈0.76).
+
+```python
+import json, numpy as np, cv2 as cv
+
+people = json.load(open('face-me-people-20261216.json'))
+detector = cv.FaceDetectorYN.create('face_detection_yunet_2023mar.onnx', '', (320, 320))
+sface = cv.FaceRecognizerSF.create('face_recognition_sface_2021dec.onnx', '')
+
+img = cv.imread('photo.jpg')
+detector.setInputSize((img.shape[1], img.shape[0]))
+for face in detector.detect(img)[1] or []:
+    f = sface.feature(sface.alignCrop(img, face)).flatten()
+    f /= np.linalg.norm(f)
+    best = max(((p['name'], max(float(np.dot(f, v)) for v in p['fingerprints'])) for p in people['people']), key=lambda x: x[1])
+    print(best if best[1] >= people['model']['threshold'] else 'unknown')
+```
 - Accuracy in a test with 18 portraits of four people: all 29 pairs of the same person had a similarity of 0.59–1.0, all 107 pairs of different people at most 0.27 (threshold 0.40); in a family photo exactly the right one of five faces was recognised after learning from one portrait.
 
 ### Photos: thorough scan
@@ -107,7 +127,7 @@ Face me is vanilla HTML/CSS/JS without a build step. Third-party code: **MediaPi
 - `view3d.js`: 3D wireframe view
 - `masks.js`: 3D mask renderer (three.js)
 - `recognize.js`, `recognize.worker.js`, `recognizer.js`: face recognition with SFace (alignment, fingerprints), its worker and facade
-- `people.js`: known people, matching and teaching
+- `people.js`: known people, matching, teaching, export and import
 - `store.js`: the browser database (IndexedDB) for own masks and people
 - `maskcatalog.js`: mask catalogue, own masks (IndexedDB), import
 - `facemodel.js`: canonical face model (points, texture coordinates, triangles)

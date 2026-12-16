@@ -3,7 +3,7 @@
    cache-first in a cache of their own that survives app updates. The face recognition files
    (SFace, ONNX Runtime, ≈25 MB) are not fetched ahead: only when recognition is switched on,
    then they are kept in the same cache. */
-const CACHE = 'faceme-v0.3.0';
+const CACHE = 'faceme-v0.3.1';
 const ENGINE_CACHE = 'faceme-engine-mp1.4.0';
 const ASSETS = [
   '/',
