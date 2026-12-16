@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#131313">
+<meta name="description" content="Face me — and I might agree. Finds faces in photos and in your camera, traces their features in 3D and reads expressions and head gestures. Right in your browser, nothing is uploaded.">
+<meta property="og:title" content="Face me">
+<meta property="og:description" content="and I might agree — faces, expressions and head gestures, traced in 3D right in your browser.">
+<meta property="og:image" content="https://face-me.michels.world/icons/og-image.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta property="og:url" content="https://face-me.michels.world/">
+<meta property="og:type" content="website">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Face me">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32x32.png">
+<link rel="icon" type="image/png" sizes="16x16" href="/icons/favicon-16x16.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png">
+<link rel="manifest" href="/manifest.json">
+<link rel="stylesheet" href="style.css">
+<title>Face me</title>
+</head>
+<body>
+
+<header>
+  <div class="brand" id="brand" role="button" tabindex="0" title="Home" aria-label="Face me — home">
+    <img src="icons/logo.svg" alt="" class="brand-logo" width="40" height="40">
+    <div class="brand-text">
+      <h1>Face me</h1>
+      <p class="brand-sub">and I might agree</p>
+    </div>
+  </div>
+  <div class="header-actions">
+    <button class="icon" id="fullscreenBtn" title="Fullscreen" aria-label="Toggle fullscreen">
+      <svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+    </button>
+    <div class="menu-wrap">
+      <button class="icon" id="menuBtn" title="Menu" aria-label="Menu" aria-haspopup="true">
+        <svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+      <div class="dropdown" id="menu" hidden role="menu">
+        <button type="button" role="menuitem" id="themeItem"><span class="mi-icon">◐</span><span id="themeLabel">Light mode</span></button>
+        <button type="button" role="menuitem" id="settingsItem"><span class="mi-icon">⚙</span>Settings</button>
+        <button type="button" role="menuitem" id="helpItem"><span class="mi-icon">?</span>Help</button>
+        <button type="button" role="menuitem" id="aboutItem"><span class="mi-icon">ⓘ</span>About</button>
+      </div>
+    </div>
+  </div>
+</header>
+
+<!-- ===================== Start screen ===================== -->
+<main id="startScreen">
+  <p class="sub">Finds faces in photos and in your camera, traces them in 3D and reads expressions and head gestures — entirely in your browser. Nothing is uploaded.</p>
+
+  <div class="notice warn" id="noSupport" hidden></div>
+
+  <button class="btn-primary wide big" id="cameraBtn">
+    <svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>Live camera
+  </button>
+
+  <div class="drop" id="drop" tabindex="0" role="button" aria-label="Choose a photo">
+    <svg class="drop-icon" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="9" cy="10" r="1.6" class="fill"/><path d="M4 17l5-4 3 2.5 3-3 5 4.5"/></svg>
+    <p><strong>Tap to choose a photo</strong><br>or drag and drop or paste one here</p>
+    <p class="drop-formats">JPG · PNG · WebP · AVIF · GIF</p>
+  </div>
+  <input type="file" id="fileInput" accept="image/*" hidden>
+
+  <section class="card info-card">
+    <div class="info-row"><span class="info-ico">◉</span><span><strong>Features</strong> — 478 points per face in 3D: eyes, irises, brows, lips, the face outline and the whole mesh.</span></div>
+    <div class="info-row"><span class="info-ico">☺</span><span><strong>Expressions</strong> — smile, laugh, wink, surprise, frown, kiss and more, read from 52 face muscle values.</span></div>
+    <div class="info-row"><span class="info-ico">↻</span><span><strong>Head gestures</strong> — nod, shake, tilt, turn, look up or down.</span></div>
+    <div class="info-row"><span class="info-ico">⁂</span><span><strong>Several faces</strong> at once, each with its own number and colour.</span></div>
+    <div class="info-row"><span class="info-ico">⚡</span><span>Runs on your graphics chip in its own thread; works offline once loaded.</span></div>
+  </section>
+</main>
+
+<!-- ===================== Viewer ===================== -->
+<main id="viewer" hidden>
+  <div class="viewer-grid">
+    <div class="stage-col">
+      <div class="stage" id="stage">
+        <canvas id="stageCanvas"></canvas>
+        <div class="stage-badges">
+          <span class="badge" id="faceBadge">No face</span>
+          <span class="badge dim" id="perfBadge"></span>
+        </div>
+        <div class="stage-msg" id="stageMsg" hidden><span class="spinner"></span><span id="stageMsgText">Loading…</span></div>
+      </div>
+      <video id="video" playsinline muted hidden></video>
+
+      <div class="toolbar">
+        <div class="layer-chips" id="layerChips" role="group" aria-label="Show">
+          <button type="button" class="chip" data-layer="mesh">Mesh</button>
+          <button type="button" class="chip" data-layer="contours">Contours</button>
+          <button type="button" class="chip" data-layer="irises">Irises</button>
+          <button type="button" class="chip" data-layer="points">Points</button>
+          <button type="button" class="chip" data-layer="axes">Axes</button>
+          <button type="button" class="chip" data-layer="labels">Labels</button>
+        </div>
+        <div class="tool-buttons">
+          <button class="icon" id="pauseBtn" title="Pause" aria-label="Pause" data-live>
+            <svg viewBox="0 0 24 24" id="pauseIco"><path d="M9 5v14M15 5v14"/></svg>
+          </button>
+          <button class="icon" id="switchCamBtn" title="Switch camera" aria-label="Switch camera" data-live hidden>
+            <svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><path d="M9.5 12.5a2.5 2.5 0 0 1 4.6-1.3M14.5 13.5a2.5 2.5 0 0 1-4.6 1.3M14.6 9.6v1.8h-1.8M9.4 16.4v-1.8h1.8"/></svg>
+          </button>
+          <button class="icon" id="mirrorBtn" title="Mirror" aria-label="Mirror" data-live>
+            <svg viewBox="0 0 24 24"><path d="M12 3v18M9 7L4 17h5zM15 7l5 10h-5z"/></svg>
+          </button>
+          <button class="icon" id="photoBtn" title="Open another photo" aria-label="Open another photo">
+            <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M4 17l5-4 3 2.5 3-3 5 4.5"/></svg>
+          </button>
+          <button class="icon" id="snapBtn" title="Save snapshot (PNG)" aria-label="Save snapshot">
+            <svg viewBox="0 0 24 24"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 20h14"/></svg>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <aside class="side-col">
+      <section class="card" id="facesCard">
+        <div class="card-head"><h2>Faces</h2><span class="ct-summary" id="facesSummary"></span></div>
+        <div id="faceList" class="face-list"></div>
+        <p class="hint" id="faceEmpty">No face found yet. Faces should be lit and not too small; in photos they are searched for in several passes.</p>
+      </section>
+
+      <section class="card" id="view3dCard">
+        <div class="card-head">
+          <h2>3D view</h2>
+          <span class="ct-summary" id="view3dWho"></span>
+          <label class="switch small" title="Take the head pose out">
+            <input type="checkbox" id="frontalToggle" checked><span class="sw-label">Frontal</span>
+          </label>
+        </div>
+        <canvas id="view3d" class="view3d" aria-label="3D face mesh, drag to turn"></canvas>
+        <p class="hint">Drag to turn, double-tap to reset. <em>Frontal</em> turns the head back to the front, so only the face itself is left.</p>
+      </section>
+    </aside>
+  </div>
+</main>
+
+<!-- ===================== Settings ===================== -->
+<div class="modal-bg" id="settingsModal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+    <div class="modal-head"><h2 id="settingsTitle">Settings</h2><button class="icon small" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+
+    <div class="field">
+      <label>Faces at once (camera)</label>
+      <div class="segment small" id="setFaces">
+        <button type="button" data-v="1">1</button><button type="button" data-v="2">2</button><button type="button" data-v="4">4</button><button type="button" data-v="6">6</button><button type="button" data-v="8">8</button>
+      </div>
+    </div>
+    <p class="hint">More faces cost a little more time per frame. Photos are always searched for up to 30 faces.</p>
+
+    <div class="field">
+      <label>Processing</label>
+      <div class="segment small" id="setDelegate">
+        <button type="button" data-v="auto">Auto</button><button type="button" data-v="GPU">GPU</button><button type="button" data-v="CPU">CPU</button>
+      </div>
+    </div>
+    <p class="hint" id="delegateInfo"></p>
+
+    <div class="field">
+      <label>Camera resolution</label>
+      <div class="segment small" id="setRes">
+        <button type="button" data-v="480">480p</button><button type="button" data-v="720">720p</button><button type="button" data-v="1080">1080p</button>
+      </div>
+    </div>
+
+    <label class="switch row"><input type="checkbox" id="setWorker"><span class="sw-label">Own thread (Web Worker)<small>Keeps the page smooth. Switch off only if the detection doesn't start.</small></span></label>
+    <label class="switch row"><input type="checkbox" id="setSmooth"><span class="sw-label">Smooth the points<small>Calmer lines when you hold still (camera).</small></span></label>
+    <label class="switch row"><input type="checkbox" id="setScan"><span class="sw-label">Thorough photo scan<small>Also searches photos in tiles — finds small faces in group photos.</small></span></label>
+    <label class="switch row"><input type="checkbox" id="setMirror"><span class="sw-label">Mirror the front camera<small>Like a mirror: your right side is on the right.</small></span></label>
+
+    <div class="btn-row"><button class="btn-primary" data-close>Done</button></div>
+  </div>
+</div>
+
+<!-- ===================== Help ===================== -->
+<div class="modal-bg" id="helpModal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
+    <div class="modal-head"><h2 id="helpTitle">Help</h2><button class="icon small" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <details open><summary>Getting started</summary>
+      <p><strong>Live camera</strong> asks for your camera and shows what it finds right away. <strong>Photo</strong>: choose, drop or paste (Ctrl+V) a picture. The first start loads the face model (about 18 MB); after that it works offline.</p>
+    </details>
+    <details><summary>What you see</summary>
+      <p>Every face gets a number and a colour. The chips show above the head: <em>Mesh</em> is the full 3D net of 478 points, <em>Contours</em> the outline, brows, eyes and lips, <em>Irises</em> the irises, <em>Axes</em> the direction of the head (red sideways, green up, blue out of the face). Tap a face (or its card) to show it in the 3D view.</p>
+    </details>
+    <details><summary>Expressions</summary>
+      <p>Smile, laugh, mouth open, surprised, brows up, frown, kiss, cheeks puffed, squint, sneer, lips pressed, eyes closed and wink. They are read from 52 values of the face muscles (blendshapes); the strongest are shown as bars on each face card.</p>
+    </details>
+    <details><summary>Head gestures</summary>
+      <p><strong>Nod</strong> (yes) and <strong>shake</strong> (no) need a little rhythm: move your head up and down — or left and right — twice. <strong>Tilt</strong>, <strong>turn</strong> and <strong>look up/down</strong> are shown as long as you hold the pose; they also work in photos. Directions are as seen on the screen.</p>
+    </details>
+    <details><summary>Speed</summary>
+      <p>The detection runs on the graphics chip (GPU) in its own thread. On older devices choose 480p or fewer faces at once in the settings. The badge on the picture shows frames per second and the time per detection.</p>
+    </details>
+  </div>
+</div>
+
+<!-- ===================== About ===================== -->
+<div class="modal-bg" id="aboutModal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="aboutTitle">
+    <div class="modal-head"><h2 id="aboutTitle">About</h2><button class="icon small" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <div class="about-brand">
+      <img src="icons/logo.svg" alt="" width="56" height="56">
+      <div><strong>Face me</strong><br><span class="hint">and I might agree · version <span id="aboutVersion"></span></span></div>
+    </div>
+    <p class="modal-sub">Faces, expressions and head gestures, traced in 3D — right in your browser. Pictures and camera frames never leave your device: no uploads, no tracking, no cookies.</p>
+    <p class="modal-sub">Face detection by <strong>MediaPipe Face Landmarker</strong> (Google, Apache License 2.0), included with the app.</p>
+    <p class="modal-sub" id="aboutEngine"></p>
+    <p class="modal-sub">Part of <a href="https://apps.michels.world" target="_blank" rel="noopener">Michels Apps</a>.</p>
+  </div>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
